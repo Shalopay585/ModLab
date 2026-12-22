@@ -287,6 +287,10 @@ static partial class Author
             }
             early.Start(ct=>Models(planned,job,work,previous,priorWork,null,false,stage,Log,ct,plan.look,archive,library,ancestors.ToArray()));
         },basis?.models??context.previousModels,archive.Catalog,parallel);
+        if(problem=="" && planned.Length>0 && basis!=null && Layout(basis).Length>0 && direction.team is {} plan) {
+            direction=direction with {team=StaffUpdate(plan,basis)};
+            Log("team-update",string.Join(", ",Departments(direction.team)));
+        }
         parallel.Cover=MakeCover(direction,work,ancestors,Log,parallel.Token);
         bool prototyped=false;
         string earlyEvidence="";
@@ -388,8 +392,8 @@ static partial class Author
                 stage($"{action}  ·  {effort} effort  ·  {pass.Label}");
                 string operation=previous==null?"create":"update";
                 var timing=Timing(job,pass);
-                bool rebuildTeam=problem=="" && planned.Length>0 && basis!=null && direction.team is {} departments &&
-                    Layout(basis).SequenceEqual(Departments(departments)) && basis.files.Length==Layout(basis).Length+1;
+                bool rebuildTeam=problem=="" && planned.Length>0 && basis!=null &&
+                    Layout(basis).Length>0 && basis.files.Length==Layout(basis).Length+1;
                 if(!pass.Finishing && pass.Number==1 && (basis==null && previous==null || rebuildTeam) && !quick &&
                     screen.scope!="small" && direction.team is {} team && Departments(team).Length>1 &&
                     team.integration!=null && Description(team.integration.Replace('_',' '),1400) && Bridge(team) is {} bridge) {
@@ -853,7 +857,7 @@ static partial class Author
                 if(cover==null && gameplayCover!=null && File.Exists(gameplayCover))
                     cover=File.ReadAllBytes(gameplayCover);
                 if(cover!=null) {
-                    ValidateImage(cover);
+                    ValidateImage(cover,cover:true);
                     var withImage=JsonSerializer.Serialize(manifest with {coverHash=Convert.ToHexString(SHA256.HashData(cover))});
                     if(Encoding.UTF8.GetByteCount(withImage)<=32768) json=withImage;
                     else cover=null;

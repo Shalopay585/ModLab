@@ -130,7 +130,7 @@ internal partial class Panel
 
     WrapPanel Controls(StackPanel panel)
     {
-        var row=new WrapPanel {Margin=new Thickness(0,6,0,-3)};
+        var row=new WrapPanel {Margin=new Thickness(0,6,0,0)};
         panel.Children.Add(row);
         return row;
     }
@@ -283,9 +283,8 @@ internal partial class Panel
         foreach(var job in groups[generationTab]) {
             bool stopped=generationTab==2;
             var tint=stopped?Amber:job.Complete?Mint:Blue;
-            var panel=Tile(Body,tint);
             var meta=job.Complete && !stopped?CardData(job.Id):null;
-            if(meta!=null) Art(panel,job.Family(),meta.title,76,revision:job);
+            var panel=meta==null?Tile(Body,tint):ListTile(Body,tint,job.Family(),meta.title,revision:job);
             if(meta!=null) {
                 Header(panel,meta.title,meta.revision,"Awaiting review",tint);
                 Summary(panel,meta,true);
@@ -372,8 +371,8 @@ internal partial class Panel
                 column.Width-=9;
                 gallery.Children.Add(column);
             }
-            section=rows?ListTile(Body,tint,pair.Key,meta?.title):Tile(column,tint);
-            if(!rows) Art(section,pair.Key,meta?.title,112);
+            section=rows?ListTile(Body,tint,pair.Key,meta?.title,revision:job):Tile(column,tint);
+            if(!rows) Art(section,pair.Key,meta?.title,Math.Clamp((column.Width-26)/1.5,112,208),revision:job);
             string status=active?(Lib.Scene==pair.Key?"Current scene":"Enabled"):"Disabled";
             Header(section,meta?.title??"Unavailable mod",meta?.revision??job?.Revision??0,status,tint);
             if(meta!=null) {
@@ -432,7 +431,7 @@ internal partial class Panel
             }
             seen++;
             var tint=trash?Sub:!job.Complete?Blue:ready?Mint:Amber;
-            section=ListTile(Body,tint,job.Family(),meta?.title??job.Prompt,trash);
+            section=ListTile(Body,tint,job.Family(),meta?.title??job.Prompt,trash,job.Stage=="Ready"?job:null);
             if(meta!=null) {
                 Header(section,meta.title,meta.revision,trash?"In Trash":Lib.Pending.Contains(job.Id)?"Review pending":TimeStamp(job),tint);
                 Summary(section,meta,Lib.Pending.Contains(job.Id));

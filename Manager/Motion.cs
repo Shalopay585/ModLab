@@ -105,7 +105,7 @@ internal sealed class ActivityStrip:FrameworkElement
                 end=state.from+(end-state.from)*a;
             }
             var brush=span.Result=="failed"?Brushes.Salmon:Palette[span.Role switch {
-                "3D artist" or "Blender"=>2,"Gameplay author" or "Main modAI" or "UI author"=>1,
+                "3D artist" or "Blender" or "Studio" or "3D preview"=>2,"Gameplay author" or "Main modAI" or "UI author"=>1,
                 "Art reviewer" or "Visual reviewer" or "Code reviewer"=>3,_=>0}];
             dc.PushOpacity((span.End.HasValue?.72:1)*a);
             dc.DrawRoundedRectangle(brush,null,new Rect(x,(ActualHeight-h*visible)/2+i*h,
@@ -123,10 +123,9 @@ internal partial class Panel
         EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
     static void Materialize(FrameworkElement control) {
         if(!SystemParameters.ClientAreaAnimation) return;
-        var offset=new TranslateTransform();
-        control.RenderTransform=offset;
-        offset.BeginAnimation(TranslateTransform.YProperty,Flow(10,0));
-        control.BeginAnimation(OpacityProperty,Flow(0,1));
+        // Reveal inside the measured slot. Translating a whole page also moved its
+        // bottom buttons underneath the window footer.
+        control.BeginAnimation(OpacityProperty,Flow(0,control.Opacity));
     }
     void AnimateButton(Button button) {
         if(!SystemParameters.ClientAreaAnimation) return;
@@ -145,7 +144,7 @@ internal partial class Panel
         button.MouseEnter+=(_,_)=>{
             if(button.Template?.FindName("Shine",button) is Border shine) shine.Background=light;
             light.BeginAnimation(Brush.OpacityProperty,new DoubleAnimation(1,TimeSpan.FromMilliseconds(180)));
-            Move(1.035);
+            Move(.99);
         };
         button.MouseMove+=(_,e)=>{
             var p=e.GetPosition(button);
@@ -156,6 +155,6 @@ internal partial class Panel
             Move(1);
         };
         button.PreviewMouseDown+=(_,_)=>Move(.965);
-        button.PreviewMouseUp+=(_,_)=>Move(button.IsMouseOver?1.035:1);
+        button.PreviewMouseUp+=(_,_)=>Move(button.IsMouseOver?.99:1);
     }
 }

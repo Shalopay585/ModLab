@@ -32,7 +32,13 @@ internal partial class Panel
                         using var stream=new MemoryStream(bytes);
                         var imageData=new BitmapImage();
                         imageData.BeginInit();imageData.CacheOption=BitmapCacheOption.OnLoad;
-                        imageData.StreamSource=stream;imageData.DecodePixelWidth=640;
+                        imageData.StreamSource=stream;
+                        // Bound the longest side even for tall legacy covers.
+                        int w=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16,4));
+                        int h=System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20,4));
+                        if(w<1 || h<1 || w>4096 || h>4096 || (long)w*h>4194304)throw new InvalidDataException();
+                        if(w>=h) imageData.DecodePixelWidth=Math.Min(w,900);
+                        else imageData.DecodePixelHeight=Math.Min(h,900);
                         imageData.EndInit();imageData.Freeze();
                         if(covers.Count>=128)covers.Clear();
                         return covers[job.Id]=imageData;
@@ -40,7 +46,7 @@ internal partial class Panel
                 }
             } catch(Exception) { /* Revert to the offline illustration. */ }
         }
-        if(covers.TryGetValue(family,out var prior)) return prior;
+        if(covers.TryGetValue(family,out var prior) && prior is DrawingImage) return prior;
         int seed=family.ToByteArray()[1];
         var rng=new Random(family.GetHashCode());
         string subject=(label??"").ToLowerInvariant();
@@ -160,35 +166,34 @@ internal partial class Panel
         if(covers.Count>=128) covers.Clear();
         return covers[family]=image;
     }
-    void Art(StackPanel target,Guid family,string title,double height,bool muted=false,Job revision=null) {
-        var art=new Image {Source=Landscape(family,title,revision),Stretch=Stretch.UniformToFill,
-            HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch};
-        var frame=new Grid{Height=height,Opacity=muted?.55:1,ClipToBounds=true,Background=ColorBrush("#141E2C"),
-            Margin=new Thickness(0,4,0,9),ToolTip="Mod cover   ·   "+title};
-        frame.Children.Add(art);
-        frame.SizeChanged+=(_,_)=>frame.Clip=new RectangleGeometry(new Rect(0,0,frame.ActualWidth,frame.ActualHeight),10,10);
+    void Art(StackPanel target,Guid family,string title,double height,bool muted=false,Job revision=null,bool inline=false) {
+        var source=Landscape(family,title,revision);
+        var bitmap=source as BitmapSource;
+        // Preserve the full composition, including square artwork from earlier releases.
+        double aspect=bitmap==null?1.5:bitmap.PixelWidth/(double)bitmap.PixelHeight;
+        double width=height*Math.Clamp(aspect,.8,1.65);
+        var artwork=new ImageBrush(source) {
+            Stretch=bitmap==null?Stretch.UniformToFill:Stretch.Uniform,
+            AlignmentX=AlignmentX.Center,AlignmentY=AlignmentY.Center
+        };
+        var frame=new Border{Height=height,MaxWidth=width,Opacity=muted?.55:1,
+            HorizontalAlignment=inline?HorizontalAlignment.Left:HorizontalAlignment.Stretch,
+            Width=inline?width:double.NaN,Background=artwork,CornerRadius=new CornerRadius(11),
+            Margin=inline?new Thickness(0):new Thickness(0,4,0,9),ToolTip="Mod cover   ·   "+title};
         if(SystemParameters.ClientAreaAnimation) {
-            var zoom=new ScaleTransform(1,1);
-            art.RenderTransformOrigin=new Point(.5,.5);art.RenderTransform=zoom;
-            void Ease(double scale){
-                var animation=new DoubleAnimation(scale,TimeSpan.FromMilliseconds(240)){EasingFunction=new QuadraticEase{EasingMode=EasingMode.EaseOut}};
-                zoom.BeginAnimation(ScaleTransform.ScaleXProperty,animation);
-                zoom.BeginAnimation(ScaleTransform.ScaleYProperty,animation);
-            }
-            frame.MouseEnter+=(_,_)=>Ease(1.035);
-            frame.MouseLeave+=(_,_)=>Ease(1);
+            frame.MouseEnter+=(_,_)=>artwork.BeginAnimation(Brush.OpacityProperty,Flow(.84,1,230));
         }
         target.Children.Add(frame);
     }
 
-    StackPanel ListTile(StackPanel parent,Brush tint,Guid id,string name,bool muted=false) {
+    StackPanel ListTile(StackPanel parent,Brush tint,Guid id,string name,bool muted=false,Job revision=null,bool scene=false) {
         var tile=Tile(parent,tint);
         var parentGrid=new Grid();
-        parentGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(narrow?88:165)});
+        parentGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
         parentGrid.ColumnDefinitions.Add(new ColumnDefinition());
-        var left=new StackPanel {Margin=new Thickness(0,0,13,0)};
-        Art(left,id,name,narrow?62:84,muted);
-        var body=new StackPanel();Grid.SetColumn(body,1);
+        var left=new StackPanel {Margin=new Thickness(0,2,scene?20:14,2)};
+        Art(left,id,name,scene?(narrow?88:156):(narrow?58:92),muted,revision,true);
+        var body=new StackPanel{VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(body,1);
         parentGrid.Children.Add(left);parentGrid.Children.Add(body);
         tile.Children.Add(parentGrid);
         return body;

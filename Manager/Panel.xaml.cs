@@ -337,7 +337,7 @@ internal partial class Panel : Window
     }
     StackPanel Tile(StackPanel parent,Brush accent)
     {
-        var stack=new StackPanel();
+        var stack=new StackPanel{ClipToBounds=true};
         var border=new Border {Background=Fade("#BC213649","#91202A40",23),BorderBrush=Fade("#50467494","#273A4558",45),
             BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Margin=new Thickness(0,0,0,8)};
         border.Child=new Border {BorderBrush=accent,BorderThickness=new Thickness(0),
@@ -518,10 +518,10 @@ internal partial class Panel : Window
                 var job=Lib.History.FirstOrDefault(j=>j.Id==id);
                 string kind=meta.AddsScene?"New scene":meta.ReplacesScene?"Scene replacement":"Gameplay";
                 var overview=new Grid {Margin=new Thickness(0,4,0,10)};
-                overview.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(narrow?158:330)});
+                overview.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
                 overview.ColumnDefinitions.Add(new ColumnDefinition());
                 var image=new StackPanel {Margin=new Thickness(0,0,18,0)};
-                Art(image,Lib.Family(id),meta.title,narrow?92:132);
+                Art(image,Lib.Family(id),meta.title,narrow?92:164,revision:job,inline:true);
                 overview.Children.Add(image);
                 var caption=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
                 Grid.SetColumn(caption,1);overview.Children.Add(caption);
@@ -687,8 +687,9 @@ internal partial class Panel : Window
         void Destination(Guid? key,Manifest meta) {
             bool here=Lib.Scene==key;
             var accent=here?Mint:Blue;
-            section=Tile(Body,accent);
-            Art(section,key??Guid.Empty,meta?.title??"Outdoor playground",narrow?80:144);
+            var family=key??maps.FirstOrDefault(m=>m.info==meta).key;
+            var installed=Lib.Installed.TryGetValue(family,out var entry)?Lib.History.FirstOrDefault(j=>j.Id==entry.Id):null;
+            section=ListTile(Body,accent,family,meta?.title??"Outdoor playground",revision:installed,scene:true);
             string status=here?"Current scene":key!=null?"Added scene":meta==null?"Base scene":"Modified playground";
             Header(section,meta?.title??"Outdoor playground",meta?.revision??0,status,accent);
             section.Children.Add(Line(meta?.summary??"Open field with a climbing wall, platforms and movable props."));

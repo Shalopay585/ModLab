@@ -243,7 +243,7 @@ static class Providers
         _=>Current.Value?.Provider switch {"openai"=>"openai","claude" or "anthropic"=>"procedural",_=>"codex"}
     };
     public static async Task<byte[]> Paint(string subject,CancellationToken ct,bool cover=false) {
-        var reply=await Api("openai","images/generations",new {model="gpt-image-1",n=1,size="1024x1024",
+        var reply=await Api("openai","images/generations",new {model="gpt-image-1",n=1,size=cover?"1536x1024":"1024x1024",
             output_format="png",background="opaque",prompt=cover?subject:"One square seamless tiling photographic albedo texture. Flat orthographic lighting, no text or frame. Subject only: "+subject},ct);
         return Convert.FromBase64String(reply["data"]![0]!["b64_json"]!.ToString());
     }

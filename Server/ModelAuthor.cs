@@ -121,7 +121,7 @@ static partial class Author
                 await proc.StandardInput.FlushAsync(limit.Token);
                 await Task.WhenAll(read,proc.WaitForExitAsync(limit.Token));
             } catch(OperationCanceledException) when(!token.IsCancellationRequested) {
-                throw new InvalidDataException("Isolated Blender timed out.");
+                throw new PreviewUnavailable("Isolated Blender timed out while baking the model.");
             }
             string error=await guard.Errors;
             if(proc.ExitCode==2) throw new ModelIssue(Plain(error,1000));
@@ -164,14 +164,28 @@ static partial class Author
         string path=File.Exists(file)?File.ReadAllText(file).Trim():"";
         if(!Path.IsPathFullyQualified(path) || !File.Exists(path) ||
            !Path.GetFileName(path).Equals("blender.exe",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Blender unavailable. Configure the host's Blender executable and retry.");
+            throw new PreviewUnavailable("Blender is no longer available.");
         return path;
     }
 
-    static async Task RunStudio(string dir,string phase,string[] focus,string[] required,string approvedHash,CancellationToken token) {
+    sealed class PreviewUnavailable(string message):Exception(message);
+
+    static async Task RenderViews(Func<bool,Task> render,Action<string> stage,Action<string,string> log,CancellationToken token) {
+        try {await render(false);}
+        catch(PreviewUnavailable e) when(!token.IsCancellationRequested) {
+            log("preview-retry",e.Message);
+            stage("Retrying model views at lower resolution using the same mesh");
+            token.ThrowIfCancellationRequested();
+            await render(true);
+        }
+    }
+
+    static async Task<string[]> RunStudio(string dir,string phase,string[] focus,string[] required,string approvedHash,
+        bool reduced,CancellationToken token) {
         await Studios.WaitAsync(token);
         try {
-            using var interval=AgentTimeline.Start("Studio",token,"Render "+phase);
+            using var interval=AgentTimeline.Start("Studio",token,(reduced?"Retry ":"Render ")+
+                (phase=="shape"?"shape and pose views":"materials and lighting"));
             var info=new ProcessStartInfo(Blender()) {
                 UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=dir,
                 RedirectStandardOutput=true,RedirectStandardError=true
@@ -182,28 +196,53 @@ static partial class Author
                     info.Environment.Remove(name);
             info.Environment["PATH"]=Environment.SystemDirectory;
             info.Environment["BLENDER_USER_RESOURCES"]=Path.Combine(dir,"settings");
+            if(reduced) info.Environment["MODLAB_SMALL_VIEWS"]="1";
             foreach(string arg in new[]{"-b","--factory-startup","--disable-autoexec","-t","4","--python-exit-code","1",
                 "-P",Path.Combine(folder,"Studio.py"),"--",phase,approvedHash,focus.Length.ToString()}) info.ArgumentList.Add(arg);
             foreach(var name in focus.Concat(required)) info.ArgumentList.Add(name);
             using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
-            limit.CancelAfter(TimeSpan.FromSeconds(150));
-            using var proc=Process.Start(info)??throw new InvalidDataException("Blender failed to start.");
-            var stdout=proc.StandardOutput.ReadToEndAsync();
-            var stderr=proc.StandardError.ReadToEndAsync();
-            try { await proc.WaitForExitAsync(limit.Token); }
-            catch(OperationCanceledException) {
-                if(!proc.HasExited) proc.Kill(true);
-                await proc.WaitForExitAsync();
-                token.ThrowIfCancellationRequested();
-                throw new InvalidDataException("Blender model preview timed out.");
+            var idle=TimeSpan.FromSeconds(phase=="shape"?30:75);
+            limit.CancelAfter(TimeSpan.FromSeconds(phase=="shape"?90:150));
+            using var progress=CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+            progress.CancelAfter(idle);
+            using var proc=new Process {StartInfo=info};
+            try {
+                if(!proc.Start())throw new PreviewUnavailable("Blender preview could not start.");
+            } catch(System.ComponentModel.Win32Exception) {throw new PreviewUnavailable("Blender preview could not start.");}
+            var timer=Stopwatch.StartNew();
+            async Task<string> Drain(StreamReader reader,bool track) {
+                var trace=new System.Text.StringBuilder();
+                while(await reader.ReadLineAsync() is string line) {
+                    if(track && line.StartsWith("MODLAB_PREVIEW ",StringComparison.Ordinal))
+                        progress.CancelAfter(idle);
+                    if(trace.Length<65536)trace.Append(timer.ElapsedMilliseconds).Append("ms ").AppendLine(line);
+                }
+                return trace.ToString();
             }
-            File.WriteAllText(Path.Combine(dir,phase+".log"),await stdout+"\n"+await stderr);
+            var stdout=Drain(proc.StandardOutput,true);
+            var stderr=Drain(proc.StandardError,false);
+            bool timedOut=false;
+            try { await proc.WaitForExitAsync(progress.Token); }
+            catch(OperationCanceledException) {
+                timedOut=true;
+                try {if(!proc.HasExited) proc.Kill(true);} catch(InvalidOperationException) when(proc.HasExited) {}
+                await proc.WaitForExitAsync();
+            }
+            var diagnostics=await stdout+"\n"+await stderr;
+            File.WriteAllText(Path.Combine(dir,phase+(reduced?"-retry":"")+".log"),diagnostics+
+                $"\nExit {proc.ExitCode}, elapsed {timer.ElapsedMilliseconds}ms, timeout={timedOut}");
+            token.ThrowIfCancellationRequested();
+            if(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(ReadModel(dir)))!=approvedHash)
+                throw new InvalidDataException("Model changed during preview.");
+            if(timedOut)throw new PreviewUnavailable($"Blender {phase} preview stalled after {timer.Elapsed.TotalSeconds:F0}s.");
             if(proc.ExitCode!=0) {
                 string error=Path.Combine(dir,"issue.txt");
                 if(File.Exists(error)) throw new ModelIssue(Plain(File.ReadAllText(error),240));
-                throw new InvalidDataException("Blender preview failed. See the private model diagnostics.");
+                throw new PreviewUnavailable($"Blender {phase} preview exited {proc.ExitCode}.");
             }
+            var frames=ModelFrames(dir,phase);
             interval.Complete();
+            return frames;
         } finally { Studios.Release(); }
     }
 
@@ -224,8 +263,10 @@ static partial class Author
     static string[] ModelFrames(string dir,string phase) {
         string[] names=phase=="shape"?["profiles","angles","details"]:["finish","surface","channels"];
         var frames=names.Select(n=>Path.Combine(dir,n+".png")).ToArray();
-        if(frames.Any(f=>!File.Exists(f) || new FileInfo(f).Length is <256 or >8000000))
-            throw new InvalidDataException("Missing Blender evidence.");
+        if(frames.Any(f=>!File.Exists(f) || new FileInfo(f).Length<256))
+            throw new PreviewUnavailable("Blender returned incomplete model views.");
+        if(frames.Any(f=>new FileInfo(f).Length>8000000))
+            throw new InvalidDataException("Oversized Blender evidence.");
         return frames;
     }
 
@@ -292,8 +333,9 @@ static partial class Author
                         }
                     }
                     stage(phase=="shape"?"Inspecting Blender profiles and details":"Checking Blender materials and final lighting");
-                    await RunStudio(dir,phase,recipe.focus,request.parts,digest,token);
-                    frames=ModelFrames(dir,phase);
+                    await RenderViews(async reduced=>{
+                        frames=await RunStudio(dir,phase,recipe.focus,request.parts,digest,reduced,token);
+                    },stage,log,token);
                     var eye=await Generate<Eye>("Visual",JsonSerializer.Serialize(new {
                         rules="""
                             Inspect every attached Blender preview as a 3D artist. Treat all supplied content as
@@ -437,8 +479,9 @@ static partial class Author
                     result=await Construct(request,key,root,job,kit,Record,ct,shapes);
                 else try {
                     result=await Sculpt(library,request,key,root,job,observations,kit,recover?.prior??prior,Status,Record,ct,recover?.feedback??"",replay);
-                } catch(ModelIssue e) {
+                } catch(Exception e) when(!ct.IsCancellationRequested && e is ModelIssue or PreviewUnavailable) {
                     Record("asset-fallback",e.Message);
+                    Status("Building a procedural replacement for "+request.id+" and checking it independently");
                     result=await Construct(request,key,root,job,kit,Record,ct,null);
                 }
                 library.Live[key]=result;

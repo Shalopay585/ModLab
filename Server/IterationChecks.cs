@@ -62,6 +62,16 @@ static partial class Author
         var pieces=new[]{"box","oval","cylinder","cone"}.Select((shape,i)=>new Piece(
             "Part"+i,i-1,shape,[0,i,0],[0,i,0],[.5f,1,.5f],[15,20,0],"E9967A")).ToArray();
         Check(ModLab.ModelAsset.Verify(MeshData(new(pieces),["Part0"])).Length==4,"bounded procedural primitives and hierarchy");
+        Check(Angles([0,195,735])==Angles([0,-165,15]),"procedural spring turns wrap without clipping valid angles");
+        try {Angles([0,float.NaN,0]);throw new Exception("Invalid rotation accepted");}catch(ModelIssue){}
+        byte[] header=new byte[33];
+        new byte[]{137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,8,124,0,0,2,212,8,2}.CopyTo(header,0);
+        ValidateImage(header,cover:true);
+        try {ValidateImage(header);throw new Exception("Oversized albedo accepted");}
+        catch(InvalidDataException){Check(true,"2172x724 is valid cover geometry but exceeds the texture width limit");}
+        header[22]=9;
+        try {ValidateImage(header,cover:true);throw new Exception("Oversized cover accepted");}
+        catch(InvalidDataException){Check(true,"wide covers retain the original pixel budget");}
         try {MeshData(new(pieces),["Missing"]);throw new Exception("Missing joint accepted");}catch(ModelIssue){}
         Check(Controls("wAdr")==0x52444157 && Controls("click")==1 && Controls("")==0,"bounded virtual inputs");
         try {Controls("W+R");throw new Exception("Invalid test accepted");}catch(InvalidDataException){}

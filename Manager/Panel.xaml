@@ -70,10 +70,10 @@
    <Setter Property="Padding" Value="13,7"/><Setter Property="Margin" Value="0,0,7,0"/>
    <Setter Property="Template"><Setter.Value>
     <ControlTemplate TargetType="Button">
-     <Border x:Name="Tile" BorderThickness="1" BorderBrush="#40D7F7FF" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="14">
+     <Border x:Name="Tile" BorderThickness="1" BorderBrush="#40D7F7FF" Background="{TemplateBinding Background}" CornerRadius="14">
       <Grid>
-       <Border x:Name="Shine" Margin="-7,-4" CornerRadius="10" IsHitTestVisible="False"/>
-       <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+       <Border x:Name="Shine" CornerRadius="13" IsHitTestVisible="False"/>
+       <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
       </Grid>
      </Border>
      <ControlTemplate.Triggers>

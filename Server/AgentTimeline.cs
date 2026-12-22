@@ -32,9 +32,13 @@ static class AgentTimeline
         return new Restore(()=>subject.Value=saved);
     }
     public sealed class Interval(AgentSpan item,CancellationToken token):IDisposable {
-        bool done;
-        public void Complete()=>done=true;
-        public void Dispose(){ clock.Value?.Active.TryRemove(item.Id,out _);sink.Value?.Invoke(item with {End=Math.Max(item.Start,Now),
+        bool ended;
+        public void Complete()=>Finish(true);
+        public void Dispose()=>Finish(false);
+        void Finish(bool done){
+            if(ended)return;
+            ended=true;
+            clock.Value?.Active.TryRemove(item.Id,out _);sink.Value?.Invoke(item with {End=Math.Max(item.Start,Now),
             Result=done?"done":token.IsCancellationRequested?"cancelled":"failed"},true);}
     }
     public static Interval Start(string role,CancellationToken token,string? action=null) {
@@ -48,11 +52,13 @@ static class AgentTimeline
             "Model"=>("3D artist","Sculpt and finish"),
             "ModelEdit"=>("3D artist","Refine model"),
             "Blender"=>("Blender","Bake geometry and maps"),
-            "Studio"=>("Studio","Render contact sheet"),
+            "Studio"=>("3D preview","Render model views"),
+            "Review" when action=="Check mod cover"=>("Art reviewer","Check mod cover"),
             "Review" when model!=""=>("Model reviewer","Check Blender script"),
             "Review" or "DirectReview"=>("Code reviewer","Inspect source"),
             "Visual" when model!=""=>("Art reviewer","Inspect model"),
             "Visual"=>("Visual reviewer","Check gameplay frames"),
+            "Texture" when action=="Illustrate mod cover"=>("Cover artist","Illustrate mod cover"),
             "Texture"=>("Texture artist","Paint maps"),
             "Compiler"=>("Compiler","Compile reviewed code"),
             "Camera"=>("Camera","Verify game view"),

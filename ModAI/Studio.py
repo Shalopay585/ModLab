@@ -1,5 +1,6 @@
 """Rebuild previews exclusively from the broker-verified Unity bytes."""
 import sys
+import os
 import io
 import json
 import hashlib
@@ -11,6 +12,14 @@ import numpy as np
 from mathutils import Vector
 
 root = Path.cwd()
+small = os.environ.get('MODLAB_SMALL_VIEWS') == '1'
+
+
+def progress(label):
+    print('MODLAB_PREVIEW ' + label, flush=True)
+
+
+progress("loading mesh")
 phase, approved, focus_count, *names = sys.argv[sys.argv.index('--')+1:]
 targets, required = names[:int(focus_count)], names[int(focus_count):]
 content = (root/'asset.bin').read_bytes()
@@ -31,7 +40,7 @@ shade.color_type = 'SINGLE'
 shade.single_color = (.47,.48,.51)
 shade.show_cavity = True
 shade.cavity_type = 'BOTH'
-scene.display.render_aa = '8'
+scene.display.render_aa = 'OFF' if small else '8'
 models = {}
 total = 0
 
@@ -124,7 +133,7 @@ for i in range(read('I')[0]):
     total += n//3
 check(all(n in models and not models[n].parent for n in required),'Include the required parts as unparented meshes.')
 bpy.context.view_layer.update()
-print('Parts',len(models),'triangles',total,flush=True)
+progress(f'{len(models)} parts, {total} triangles')
 cam = bpy.data.objects.new('Inspection camera',bpy.data.cameras.new('Lens'))
 scene.collection.objects.link(cam)
 scene.camera = cam
@@ -158,10 +167,13 @@ def view(target,direction,width):
 
 
 def sheet(name,shots,cols,pixels,prepare=None):
+    if small:
+        pixels = pixels * 2 // 3
     rows = math.ceil(len(shots)/cols)
     scene.render.resolution_x = scene.render.resolution_y = pixels
     result = np.zeros((rows*pixels,cols*pixels,4),'f')
     for i,(target,direction) in enumerate(shots):
+        progress(f'{name} {i+1}/{len(shots)}')
         if prepare: prepare(i)
         view(target,direction,1)
         path = str(root/'shot.png')
@@ -196,6 +208,7 @@ if phase=='shape':
 
 
 def finish():
+    progress('material channels')
     proof = np.vstack(swatches[::-1])
     img = bpy.data.images.new('Channels',proof.shape[1],proof.shape[0],alpha=False)
     img.pixels.foreach_set(np.dstack((proof,np.ones(proof.shape[:2]))).astype('f').ravel())
@@ -207,7 +220,7 @@ def finish():
         export_format='GLB',export_tangents=True,export_animations=False)
     bpy.ops.object.select_all(action='DESELECT')
     scene.render.engine = 'CYCLES'
-    scene.cycles.samples = 6
+    scene.cycles.samples = 3 if small else 6
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 3
     for i,(pos,energy,col) in enumerate([((-1,-1,1.3),60,(1,.9,.8)),((.7,1,1),74,(.76,.86,1)),
@@ -224,9 +237,11 @@ def finish():
         obj.rotation_euler = (-Vector(pos)).to_track_quat('-Z','Y').to_euler()
     sheet('surface',[(focus[0],angle),(focus[0],(-1,.4,.28))],2,416)
     view(None,angle,1)
-    scene.render.resolution_x = scene.render.resolution_y = 800
+    progress('final lighting')
+    scene.render.resolution_x = scene.render.resolution_y = 512 if small else 800
     scene.render.filepath = str(root/'finish.png')
     bpy.ops.render.render(write_still=True)
+    progress('save and check GLB')
     bpy.ops.wm.save_as_mainfile(filepath=str(root/'source.blend'),compress=True)
     # Reimport the static exchange copy before releasing the result.
     expected = {o.name:(o.matrix_world.translation.copy(),o.parent.name if o.parent else '') for o in models.values()}

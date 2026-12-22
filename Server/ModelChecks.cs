@@ -54,6 +54,37 @@ static partial class Author
         var units=roles.Select(r=>new Quick("create","Check","Test",r,[r],[],r).ToPlugin()).ToArray();
         units[2]=units[2] with {views=[new("sky","layer=1;","","",1,false,[1,1,1])]};
         var original=AssembleTeam(roles,bridge,units,[]);
+        var oldTeam=team with {shaders=false};
+        var old=AssembleTeam(Departments(oldTeam),Bridge(oldTeam)!,[units[0],units[1],units[3]],[]);
+        var revised=StaffUpdate(team with {ui=false,state=[]},old);
+        check(Departments(revised).SequenceEqual(roles) && PreviousUnit(old,"UI")==units[3].files[0] &&
+            revised.state.SequenceEqual(team.state) && PreviousUnit(old,"Shaders")==null && PreviousUnit(old,"Gameplay")==units[0].files[0],
+            "3D update retains the prior HUD owner and maps new roles without reusing another script");
+        int tries=0;
+        RenderViews(small=>{
+            tries++;
+            return small?Task.CompletedTask:Task.FromException(new PreviewUnavailable("stalled"));
+        },_=>{},(_,_)=>{},default).GetAwaiter().GetResult();
+        check(tries==2,"stalled model views retry the same mesh once in reduced mode");
+        tries=0;
+        try {
+            RenderViews(_=>{tries++;throw new PreviewUnavailable("stalled");},_=>{},(_,_)=>{},default)
+                .GetAwaiter().GetResult();
+            throw new Exception("Missing views accepted");
+        } catch(PreviewUnavailable) {check(tries==2,"a second preview failure returns to asset fallback");}
+        tries=0;
+        using var stopped=new CancellationTokenSource();
+        try {
+            RenderViews(_=>{tries++;throw new PreviewUnavailable("stalled");},_=>stopped.Cancel(),(_,_)=>{},stopped.Token)
+                .GetAwaiter().GetResult();
+            throw new Exception("Cancelled preview retried");
+        } catch(OperationCanceledException) {check(tries==1,"cancellation stops model preview recovery");}
+        tries=0;
+        try {
+            RenderViews(_=>{tries++;throw new InvalidDataException("Changed asset");},_=>{},(_,_)=>{},default)
+                .GetAwaiter().GetResult();
+            throw new Exception("Invalid asset accepted");
+        } catch(InvalidDataException) {check(tries==1,"invalid model data never enters the renderer retry path");}
         var after=original with {files=[..original.files[..^1],"new HUD"],views=[original.views[0] with {pixel="broken"}]};
         var jobs=AssignEdits(after,"camera-refine","",team);
         check(jobs.Count==4 && jobs["UI"].Contains("script5") && jobs["Shaders"].Contains("pixel0") &&

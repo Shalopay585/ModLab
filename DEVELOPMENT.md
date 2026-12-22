@@ -30,6 +30,12 @@ The manager and server share [Codex CLI discovery](Server/CodexCli.cs). To repro
 
 Run the staged host with `--check-iteration` for local scheduling, merge and rollback checks. The optional `--check-authors` uses live Codex quota to exercise a small team creation through independent review and isolated compilation without running the game.
 
+For a 3D update to a team draft, test a plan that omits an existing UI author and adds another department. The first pass should retain existing owners and compatible shared fields, and route prior scripts by department. Only intact layouts with one script per role qualify for parallel regeneration. Resuming a compiled checkpoint should recheck the saved source first.
+
+The trusted [preview renderer](ModAI/Studio.py) reports progress per view. Shape passes allow 30 seconds without progress and 90 seconds total. Material passes allow 75 and 150 seconds respectively. Inspect the private model folder for `shape.log`, `material.log` and the corresponding `-retry.log` files. Renderer stalls get one reduced retry on the verified mesh before procedural fallback. Cancellation, changed bytes and review denials must never trigger that fallback. Set `MODLAB_CHECK_POSES=1` during local packaging to exercise pose, material and GLB round-trip checks with Blender.
+
+For manager checks, compare square, 3:2 and panoramic covers in Scenes, Installed Mods and History at narrow and wide sizes. Verify the installed revision keeps its own art after an update. Hover and press buttons in the last row while the page appears. Controls should remain inside their tiles. The cover limit is 4096 pixels per side, 4194304 total pixels and 6 MiB. Material maps retain the 2048-pixel side limit.
+
 A screened request can start modeling while gameplay is being authored. Jobs have independent budgets and cancellation. Preserve the owner’s selected revision when updating. Save the source, model recipes, notes and validation results in the mod’s private workspace. Never commit them to this repository.
 
 ## Build, check and release

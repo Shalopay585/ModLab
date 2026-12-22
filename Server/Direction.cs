@@ -58,7 +58,8 @@ static partial class Author
         Allocate independent work in team. Gameplay always handles rules, input, characters and camera.
         Set ui for HUD, menus or panels, environment for world construction, lighting and static props,
         shaders for custom HLSL surfaces, post effects or compute. Choose all applicable roles for a new
-        experience, only affected roles for updates. No optional roles for small tweaks. Keep an empty
+        experience. For major updates include all retained systems and shared state, even when only
+        adapting the HUD or its data bindings. No optional roles for small tweaks. Keep an empty
         integration and state=[] when solo. Otherwise integration (under 1000 characters, plain English)
         fixes scene and spawn, camera, layout in meters, model placement ownership, zero-based surface and
         view slots and how data flows between roles. State lists only necessary shared fields with short

@@ -46,7 +46,9 @@ All authors use the same server tools for editing, Blender, compilation, preview
 
 For multi-part creations the server can run gameplay, environment, shader and UI authors alongside up to ten modelers. They share a design brief. The camera can test gameplay using temporary geometry while the artists work. A final visual check uses the integrated assets. **Continue draft** resumes prior work. Use a follow-up to request a change or **Start over** for a fresh attempt. Keep manual Apply as the last step after your own playtest.
 
-With Codex or OpenAI images enabled, the image service also receives a short concept and appearance brief for the library cover. Image generation, independent review and concurrent work can increase quota usage. Set `MODLAB_TEXTURE_PROVIDER=procedural` to skip image generation. Visual creations can use a reviewed gameplay frame instead. Reference games by name to describe movement, rules, pacing and appearance for original mods.
+**3D preview** (formerly **Studio**) is Blender rendering views for the art reviewer. If the renderer stalls, the server tries the same mesh once at lower resolution. If that fails too, it tries a procedural replacement for that asset. The replacement still needs to pass review. For an interrupted generation, open **History** and choose **Continue draft** on the failed attempt to reuse matching work.
+
+With Codex or OpenAI images enabled, the image service also receives a short concept and appearance brief for a landscape 3:2 library cover. The manager fits the entire image, including covers made for earlier versions. Illustration is optional. Visual creations can use a reviewed gameplay frame instead. Image generation, independent review and concurrent work can increase quota usage. Set `MODLAB_TEXTURE_PROVIDER=procedural` to skip image generation. Reference games by name to describe movement, rules, pacing and appearance for original mods.
 
 ## Build from source
 

@@ -66,7 +66,8 @@ internal partial class Panel
     }
     static string TimeAt(long ms)=>$"{ms/60000:00}:{ms/1000%60:00}";
     void Chart(StackPanel target,Job job,bool compact=false) {
-        var spans=(job.Timeline??[]).Where(x=>x!=null && x.Role!=null && x.Task!=null && x.Start>=0).Take(512).ToArray();
+        var spans=(job.Timeline??[]).Where(x=>x!=null && x.Role!=null && x.Task!=null && x.Start>=0).Take(512)
+            .Select(s=>s.Role=="Studio"?s with {Role="3D preview"}:s).ToArray();
         if(spans.Length==0) {
             target.Children.Add(Line(job.Complete?"No worker timeline was recorded for this version.":"Waiting for the first worker…",Sub,13));
             return;
@@ -118,7 +119,7 @@ internal partial class Panel
             bool live=!job.Complete && latest.End==null;
             string who=latest.Role+(string.IsNullOrEmpty(latest.Subject)?"":"  /  "+latest.Subject);
             Brush ink=latest.Role switch {
-                "3D artist" or "Texture artist"=>ColorBrush("#C2A1FF"),
+                "3D artist" or "Texture artist" or "Cover artist" or "3D preview" or "Blender"=>ColorBrush("#C2A1FF"),
                 "Main modAI" or "Art director" or "Gameplay author" or "Environment author" or "UI author" or "Shader author"=>ColorBrush("#76C9FF"),
                 "Screener" or "Code reviewer" or "Model reviewer" or "Art reviewer" or "Visual reviewer"=>ColorBrush("#FFC47F"),
                 _=>Mint
@@ -130,7 +131,9 @@ internal partial class Panel
             string shortName=compact && latest.Role=="3D artist"?latest.Subject:who;
             var label=Line(shortName,live?Brushes.White:Sub,compact?12:13,live);
             label.TextTrimming=TextTrimming.CharacterEllipsis;label.TextWrapping=TextWrapping.NoWrap;
-            label.ToolTip=who;row.Children.Add(label);
+            label.ToolTip=latest.Role=="3D preview"?
+                who+"   ·   Blender renders the finished mesh from several angles for inspection.":who;
+            row.Children.Add(label);
             var bars=new Canvas {Height=compact?7:12,ClipToBounds=true,Background=ColorBrush("#15A3C7ED"),VerticalAlignment=VerticalAlignment.Center};
             Grid.SetColumn(bars,1);row.Children.Add(bars);
             for(int tick=1;tick<5;tick++) {
