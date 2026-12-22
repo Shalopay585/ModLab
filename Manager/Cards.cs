@@ -149,6 +149,12 @@ internal partial class Panel
     {
         if(job.Kind!="gameplay") return;
         var options=Lib.Retries(job).ToArray();
+        if(job.CanResume && options.Any(o=>o.Resume==job.Id) && !job.FollowUp) {
+            row.Children.Add(Small("Start over",()=>{
+                BeginEdit(new PromptEdit(job,job.Parent,Text:job.Prompt));
+                return Task.CompletedTask;
+            },false,!Lib.Updating(job.Family())));
+        }
         if(options.Length==0) row.Children.Add(Line("Draft unavailable. Refresh History or restore the mod.",Sub,13));
         foreach(var option in options) {
             string label=option.EditingFollowUp?"Edit & retry follow-up":option.EditingPrompt?"Edit prompt":option.Resume!=null?"Continue draft":
@@ -279,7 +285,7 @@ internal partial class Panel
             var tint=stopped?Amber:job.Complete?Mint:Blue;
             var panel=Tile(Body,tint);
             var meta=job.Complete && !stopped?CardData(job.Id):null;
-            if(meta!=null) Art(panel,job.Family(),meta.title,76);
+            if(meta!=null) Art(panel,job.Family(),meta.title,76,revision:job);
             if(meta!=null) {
                 Header(panel,meta.title,meta.revision,"Awaiting review",tint);
                 Summary(panel,meta,true);

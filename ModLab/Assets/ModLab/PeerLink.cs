@@ -55,6 +55,23 @@ namespace ModLab
             http.DefaultRequestHeaders.Add("X-ModLab",Protocol);
             return http;
         }
+        #if MODLAB_SUPERVISOR
+        public static async Task<PeerLink> Local(string host,string fingerprint,Action<string> display)
+        {
+            if(!Allowed(host) || !Hex(fingerprint,64)) throw new InvalidDataException("Invalid private host.");
+            var nonce=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var code=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(fingerprint+nonce))).Substring(0,10);
+            using var http=Client(host,fingerprint);
+            http.Timeout=TimeSpan.FromSeconds(65);
+            http.MaxResponseContentBufferSize=256;
+            using var req=new HttpRequestMessage(HttpMethod.Post,"local-pair");
+            req.Headers.Add("X-Pair-Nonce",nonce);
+            display(code);
+            using var response=await http.SendAsync(req);
+            if(!response.IsSuccessStatusCode) throw new InvalidDataException("Pairing timed out or was declined.");
+            return new PeerLink(host,fingerprint,await response.Content.ReadAsStringAsync());
+        }
+#endif
         public static async Task<PeerLink> Pair(string invitation)
         {
             string[] parts=Parse(invitation,"ML4");

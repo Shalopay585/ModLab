@@ -60,13 +60,18 @@ namespace ModLab
                             Key key=(Key)((int)Key.A+command-65);
 #else
                 for(int tick=0;tick<=delay+34;tick++) {
-                    if(tick==12 || tick==15) {
-                        bool down=tick==12;
-                        if(action>=65 && action<=90) {
-                            Key key=(Key)((int)Key.A+action-65);
+                    // Multi-key playtests use up to four packed ASCII controls. No commands or OS input.
+                    bool sequence=action>255;
+                    int index=sequence?(tick-12)/24:0;
+                    int edge=sequence?(tick-12)%24:tick-12;
+                    if(tick>=12 && index<4 && (edge==0 || edge==(sequence?18:3))) {
+                        bool down=edge==0;
+                        int command=(action>>(8*index))&255;
+                        if(command>=65 && command<=90) {
+                            Key key=(Key)((int)Key.A+command-65);
 #endif
                             InputSystem.QueueStateEvent(keyboard,down?new KeyboardState(key):new KeyboardState());
-                        } else if(action==1) InputSystem.QueueStateEvent(mouse,new MouseState().WithButton(MouseButton.Left,down));
+                        } else if(command==1) InputSystem.QueueStateEvent(mouse,new MouseState().WithButton(MouseButton.Left,down));
                     }
                     yield return null;
                     if(GameMod.Active!=null && !GameMod.Active.HandlesPlayer) player.Tick(null);

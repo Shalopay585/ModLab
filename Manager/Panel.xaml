@@ -1,19 +1,80 @@
 <Window x:Class="ModLab.Panel" x:ClassModifier="internal" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Mod Lab  •  Mod AI"
- Width="1280" Height="720" MinWidth="720" MinHeight="460" ShowInTaskbar="True" WindowStartupLocation="CenterScreen"
+ xmlns:ui="clr-namespace:ModLab" Width="1280" Height="720" MinWidth="720" MinHeight="460" ShowInTaskbar="True" WindowStartupLocation="CenterScreen"
  WindowStyle="SingleBorderWindow" ResizeMode="CanResize" Background="#080E15" Foreground="#F3F7FC"
  FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" SnapsToDevicePixels="True">
  <Window.Resources>
   <SolidColorBrush x:Key="Mint" Color="#79F1CD"/>
   <SolidColorBrush x:Key="Sub" Color="#ADC0D0"/>
+  <Style TargetType="ComboBoxItem">
+   <Setter Property="Foreground" Value="#E6F4FF"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+    <Border x:Name="Choice" Padding="13,9" Margin="2" Background="Transparent" CornerRadius="9">
+     <ContentPresenter/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Choice" Property="Background" Value="#31546A"/><Setter Property="Foreground" Value="#88F9DA"/></Trigger>
+     <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Choice" Property="Background" Value="#3B536F"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ComboBox">
+   <Setter Property="Foreground" Value="#EDF9FF"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+    <Grid>
+     <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
+      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+       <Border x:Name="Face" Background="#CC243C51" BorderBrush="#758AB8D3" BorderThickness="1" CornerRadius="13" Padding="13,8">
+        <Path HorizontalAlignment="Right" VerticalAlignment="Center" Stroke="#8BF5DE" StrokeThickness="2" Data="M0,0 L5,5 10,0"/>
+       </Border>
+       <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#89EAD8"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Face" Property="Background" Value="#3A5368"/></Trigger>
+       </ControlTemplate.Triggers>
+      </ControlTemplate></ToggleButton.Template>
+     </ToggleButton>
+     <ContentPresenter Margin="14,9,40,9" Content="{TemplateBinding SelectionBoxItem}" VerticalAlignment="Center" IsHitTestVisible="False"/>
+     <Popup x:Name="PART_Popup" Placement="Bottom" VerticalOffset="5" AllowsTransparency="True" Focusable="False"
+       PopupAnimation="{DynamicResource {x:Static SystemParameters.ComboBoxPopupAnimationKey}}" IsOpen="{TemplateBinding IsDropDownOpen}">
+      <Border Background="#FB122334" BorderBrush="#6690B9D4" BorderThickness="1" CornerRadius="14" Padding="5"
+       MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+       <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+      </Border>
+     </Popup>
+    </Grid>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="Expander">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
+    <StackPanel>
+     <ToggleButton IsChecked="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}" Cursor="Hand" HorizontalAlignment="Left" Content="{TemplateBinding Header}" Foreground="#C5E7F3">
+      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+       <Border x:Name="Chip" Background="#332F6684" BorderBrush="#4468A1C2" BorderThickness="1" CornerRadius="11" Padding="12,7">
+        <StackPanel Orientation="Horizontal"><ContentPresenter/><Path x:Name="Arrow" Stroke="#87E3DC" Margin="12,0,0,0" VerticalAlignment="Center" StrokeThickness="1.6" Data="M0,0 L5,5 10,0"/></StackPanel>
+       </Border>
+       <ControlTemplate.Triggers>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M0,5 L5,0 10,5"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chip" Property="Background" Value="#665289A6"/></Trigger>
+       </ControlTemplate.Triggers>
+      </ControlTemplate></ToggleButton.Template>
+     </ToggleButton>
+     <ui:FoldPanel Open="{Binding IsExpanded,RelativeSource={RelativeSource TemplatedParent}}" ClipToBounds="True">
+      <ContentPresenter/>
+     </ui:FoldPanel>
+    </StackPanel>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="Button">
    <Setter Property="Foreground" Value="#EBF1FA"/><Setter Property="Background" Value="#253749"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="Padding" Value="13,7"/><Setter Property="Margin" Value="0,0,7,0"/>
    <Setter Property="Template"><Setter.Value>
     <ControlTemplate TargetType="Button">
-     <Border x:Name="Tile" BorderThickness="1" BorderBrush="#11FFFFFF" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="9">
-      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+     <Border x:Name="Tile" BorderThickness="1" BorderBrush="#40D7F7FF" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="14">
+      <Grid>
+       <Border x:Name="Shine" Margin="-7,-4" CornerRadius="10" IsHitTestVisible="False"/>
+       <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+      </Grid>
      </Border>
      <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True">

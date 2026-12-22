@@ -31,7 +31,8 @@ try {
         $env:MODLAB_CATALOG="$work/level.txt"
         $env:MODLAB_PLAYER="$work/Player"
         "Packaging $work"
-        unity run $project --timeout 2400 --no-tail --log-file "$work/build.log" -- -buildTarget Win64 -executeMethod ModLab.Editor.LiveBuild.Package
+        # Cold URP shader caches can take over 40 minutes on build machines.
+        unity run $project --timeout 10800 --no-tail --log-file "$work/build.log" -- -buildTarget Win64 -executeMethod ModLab.Editor.LiveBuild.Package
         if ($LASTEXITCODE -or !(Select-String -LiteralPath "$work/build.log" -SimpleMatch MODLAB_LIVE_READY -Quiet)) {
             throw "Unity packaging failed. See $work/build.log"
         }

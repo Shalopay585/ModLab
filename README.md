@@ -6,22 +6,22 @@ A Windows tabletop and gameplay sandbox built with Unity. Describe a change in *
 
 Download the client and server ZIPs from the [same GitHub release](https://github.com/Shalopay585/ModLab/releases/latest). One server can serve several trusted players. Extract the ZIPs into separate, writable folders on NTFS. Keep the directory structure intact.
 
-1. Install PowerShell 7.2+ on the hosting PC. For 3D modeling, install Blender 5.3 and Git for Windows. Add Blender to PATH or set `MODLAB_BLENDER` to its executable path. The first modeling setup fetches pinned libraries.
+1. Both packages include their runtime. No PowerShell installation or script policy changes are needed. ModAI can build procedural 3D assets on a clean host. For detailed Blender work, optionally install Blender 5.3 and Git for Windows. Use the default location, add Blender to PATH or set `MODLAB_BLENDER` to its executable path. The server checks availability before planning and fetches pinned modeling libraries on first use. Missing tools or unavailable libraries select the procedural path.
 2. Run `ModLab\ModLabManager.exe`. Open **Connection → Choose server folder**, select the extracted `ModLab-Server` directory and choose **Start private server**. Use **This PC only** unless you intend to share. The manager verifies the server files and connects to a separate library. Stop any other local ModLab host first.
 3. Under **AI on this PC**, check CLI availability or paste a provider key and choose **Save**. Saved keys load when you start this server again. Use **Replace** or **Remove** when jobs are idle. The manager remembers the folder. You decide when to start the server. Closing ModLab or choosing **Stop server** lets accepted jobs finish before shutdown.
 4. In **Create → Settings**, choose the provider, model and effort. Use **Installed Mods → Request update** or **History → Request update** to reuse prior work. For example, ask to keep the latest rules and restore the original v1 pieces.
 
-### Invite someone or connect to a friend
+### Connect over a trusted LAN or Radmin VPN
 
-To share, choose a trusted LAN or VPN adapter before starting. Keep TCP 48738 on the private network. Select **Copy new invite** and send it privately. It expires in 15 minutes and pairs one device. Use **Refresh devices** and **Revoke** to manage access.
+Choose **Local network** and the LAN or VPN adapter before starting the host. A guest needs only the matching client. Open **Connection** on both machines. Discovery runs automatically. Use **Refresh local servers** to scan again, then **Connect** beside the host address. Compare the displayed code on both devices. Choose **Allow device** on the host and confirm on the client. This establishes a pinned TLS connection without copying an invite. The client remembers its paired host. Use **Refresh devices** and **Revoke** to manage access.
 
-A guest needs only the client ZIP. Copy the invitation and use **Connection → Paste invite**. The client pins the host certificate and signing key. A paired device cannot manage its host's credentials.
+Allow discovery on UDP 48737 and private TLS on TCP 48738 on the selected private network only. Broadcast discovery requires the same IPv4 subnet and a network that forwards broadcasts. Do not forward these ports to the public internet. Guests cannot manage the server. A paired guest can spend the host's AI quota.
 
 ### Run a standalone server
 
-For an independent host, run `ModLab-Server\Start-Server.cmd`. Press Enter for this computer only, or type a private adapter name. Keep the console open. Use the invite file named by the console for client pairing. This mode stays running until you stop it.
+For an independent host, run `ModLab-Server\Start-Server.cmd`. Press Enter for this computer only, or type a private adapter name. Keep the console open. Compare the code with the connecting client and type `allow CODE` using that code. This mode stays running until you stop it.
 
-The host console accepts `invite`, `list`, `revoke DEVICE_ID` and `stop`. For an upgrade, finish jobs, stop the server and back up the entire server folder. Preserve `Data`, `private` and `publisher.der` together under the same Windows account. Extract the new release to a fresh folder and transfer the preserved state while the server is stopped. Choose the new folder in Connection. Never share these state folders or the contents of a configured server installation. Distribute the original ZIPs.
+The host console also accepts `list`, `revoke DEVICE_ID` and `stop`. For an upgrade, finish jobs, stop the server and back up the entire server folder. Preserve `Data`, `private` and `publisher.der` together under the same Windows account. Extract the new release to a fresh folder and transfer the preserved state while the server is stopped. Choose the new folder in Connection. Never share these state folders or the contents of a configured server installation. Distribute the original ZIPs.
 
 ## Configure authoring on the server
 
@@ -44,7 +44,9 @@ All authors use the same server tools for editing, Blender, compilation, preview
 
 **Inspect** shows the installed revision without changing it. **Request update** starts a separate draft from the selected version. Only **Apply** or an explicit rollback switches revisions.
 
-For multi-part creations the server can run gameplay, environment, shader and UI authors at the same time as ten independent Blender modelers. Each role uses the selected provider. Parallel work can increase concurrent quota usage.
+For multi-part creations the server can run gameplay, environment, shader and UI authors alongside up to ten modelers. They share a design brief. The camera can test gameplay using temporary geometry while the artists work. A final visual check uses the integrated assets. **Continue draft** resumes prior work. Use a follow-up to request a change or **Start over** for a fresh attempt. Keep manual Apply as the last step after your own playtest.
+
+With Codex or OpenAI images enabled, the image service also receives a short concept and appearance brief for the library cover. Image generation, independent review and concurrent work can increase quota usage. Set `MODLAB_TEXTURE_PROVIDER=procedural` to skip image generation. Visual creations can use a reviewed gameplay frame instead. Reference games by name to describe movement, rules, pacing and appearance for original mods.
 
 ## Build from source
 
@@ -53,7 +55,7 @@ Use a short checkout path on Windows x64. Install Git for Windows, PowerShell 7.
 From the repository root, run the following in PowerShell.
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.6.0
+pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.7.0
 .\ModLab.cmd
 ```
 

@@ -25,7 +25,7 @@ internal partial class Panel
         (Color)ColorConverter.ConvertFromString(a),(Color)ColorConverter.ConvertFromString(b),angle);
     static void Reveal(FrameworkElement control) {
         if(!SystemParameters.ClientAreaAnimation || !control.IsLoaded) return;
-        control.BeginAnimation(OpacityProperty,new DoubleAnimation(.65,1,TimeSpan.FromMilliseconds(150)) {FillBehavior=FillBehavior.Stop});
+        Materialize(control);
     }
 
     void Remember() {
@@ -48,7 +48,6 @@ internal partial class Panel
         return Task.CompletedTask;
     }
     void Monitor(Guid id) {
-        lastChart=Environment.TickCount64;
         Heading.Text="Worker timeline";
         var job=Lib.History.FirstOrDefault(j=>j.Id==id);
         Action("Back",BackToList);
@@ -100,7 +99,20 @@ internal partial class Panel
             "     /     "+TimeAt(now)+(compact?"":"     ·     "+spans.Length+" events"),Mint,13,true);
         legend.Margin=new Thickness(0,12,0,7);
         target.Children.Add(legend);
-        var ordered=lanes.OrderByDescending(row=>row.Last().End==null).ThenBy(row=>row[0].Start);
+        if(compact) {
+            if(!strips.TryGetValue(job.Id,out var strip)) {
+                foreach(var key in strips.Keys.Where(key=>!Lib.ActiveJobs().Any(activeJob=>activeJob.Id==key)).ToArray())
+                    strips.Remove(key);
+                strips[job.Id]=strip=new ActivityStrip();
+            }
+            if(strip.Parent is StackPanel prior) prior.Children.Remove(strip);
+            strip.Set(job);
+            target.Children.Add(strip);
+            return;
+        }
+        var layout=new List<Action>();
+        var labels=new List<Action>();
+        var ordered=lanes.OrderBy(row=>row[0].Start);
         foreach(var lane in ordered.Take(compact?Math.Max(3,active):lanes.Count)) {
             var latest=lane.Last();
             bool live=!job.Complete && latest.End==null;
@@ -133,11 +145,17 @@ internal partial class Panel
                     Fill=span.Result=="failed"?ColorBrush("#FF817D"):ink,Opacity=span.End==null?1:.7,
                     ToolTip=who+"   ·   "+span.Task+"\n"+TimeAt(span.Start)+" – "+TimeAt(end)+"    "+(span.Result??(job.Complete?"stopped":"working"))};
                 bars.Children.Add(bar);
-                bars.SizeChanged+=(_,_)=>{
+                void Position() {
                     double x=Math.Max(0,Math.Min(bars.ActualWidth-3,bars.ActualWidth*span.Start/now));
                     Canvas.SetLeft(bar,x);
-                    bar.Width=Math.Max(3,bars.ActualWidth*end/now-x);
-                };
+                    bar.Width=Math.Max(3,bars.ActualWidth*(span.End??now)/now-x);
+                }
+                bars.SizeChanged+=(_,_)=>Position();
+                if(!job.Complete && seenBars.Add((job.Id,span.Id))) {
+                    Materialize(bar);
+                    if(span==lane[0])Materialize(row);
+                }
+                layout.Add(Position);
                 if(span.End==null && !job.Complete && SystemParameters.ClientAreaAnimation)
                     bar.BeginAnimation(OpacityProperty,new DoubleAnimation(.65,1,TimeSpan.FromSeconds(.9)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
             }
@@ -148,10 +166,25 @@ internal partial class Panel
                 caption.Margin=new Thickness(12,2,0,2);caption.TextWrapping=TextWrapping.NoWrap;
                 caption.TextTrimming=TextTrimming.CharacterEllipsis;caption.ToolTip=duration+" total   ·   "+latest.Task+"   ·   "+(latest.Result??"working");
                 Grid.SetColumn(caption,2);row.Children.Add(caption);
+                if(live) labels.Add(()=>caption.Text="●   "+TimeAt(lane.Sum(x=>Math.Max(0,(x.End??now)-x.Start)))+"   "+latest.Task);
             }
             target.Children.Add(row);
         }
-        if(compact && lanes.Count>Math.Max(3,active)) target.Children.Add(Line("Open activity to see all "+spans.Length+" events",Sub,12));
+        if(!job.Complete && SystemParameters.ClientAreaAnimation) {
+            long last=0;
+            void Tick(object sender,EventArgs args) {
+                if(!legend.IsVisible || Environment.TickCount64-last<30)return;
+                last=Environment.TickCount64;
+                var prior=now;
+                now=Math.Max(now,(long)(DateTimeOffset.UtcNow-job.Started).TotalMilliseconds);
+                foreach(var place in layout)place();
+                if(prior/1000==now/1000)return;
+                legend.Text=active+(host.Online?" working":" last active")+"     /     "+TimeAt(now)+"    ·    "+spans.Length+" events";
+                foreach(var update in labels)update();
+            }
+            legend.Loaded+=(_,_)=>CompositionTarget.Rendering+=Tick;
+            legend.Unloaded+=(_,_)=>CompositionTarget.Rendering-=Tick;
+        }
         if(!compact) target.Children.Add(Line("00:00     ·     Totals per lane. Hover for individual tasks     ·     "+TimeAt(now),Sub,12));
     }
 

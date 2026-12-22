@@ -202,6 +202,7 @@ internal sealed class Library
         Save();
     }
     string folder;
+    public string Cover(Guid id)=>Path.Combine(folder,id.ToString("N")+".png");
     public Job Current()=>History.FirstOrDefault();
     public static Library Open(string folder)
     {

@@ -23,12 +23,13 @@ internal sealed class PrivateServer : IDisposable
     public string Adapter="loopback-test";
     public string Address {get;private set;}
     public string Status {get;private set;}="Stopped";
+    public string PairCode,PairAddress;
     public string[] Devices {get;private set;}=[];
     public string OpenAI="empty",Anthropic="empty";
     public bool Active {get;private set;}
     public bool Ready=>Active && Address!=null && !stopping;
     public bool Shared=>Ready && Adapter!="loopback-test";
-    public event Action Changed,KeysChanged,InviteReady;
+    public event Action Changed,KeysChanged;
     Process broker;
     bool stopping,disposed;
     readonly CancellationTokenSource lifetime=new();
@@ -140,8 +141,7 @@ internal sealed class PrivateServer : IDisposable
                 .Any(x=>x.Port==48740 || Adapter!="loopback-test" && x.Port==48738))
                 throw new InvalidDataException("Another server is using the port. Stop it first.");
             Show("Preparing the server and modeling tools…");
-            var prep=Command(Find("pwsh")??throw new InvalidDataException("Install PowerShell 7.2 or later to start the server."),
-                "-NoProfile","-NonInteractive","-File",Path.Combine(Folder,"Tools","Start-Server.ps1"),"-PrepareOnly");
+            var prep=Command(Path.Combine(Folder,"runtime","dotnet.exe"),Path.Combine(Folder,"Host","ModHost.dll"),"--prepare");
             prep.Environment.Remove("OPENAI_API_KEY");
             prep.Environment.Remove("ANTHROPIC_API_KEY");
             prep.Environment["GIT_TERMINAL_PROMPT"]="0";
@@ -150,7 +150,7 @@ internal sealed class PrivateServer : IDisposable
                 var drain=Task.WhenAll(setup.StandardError.BaseStream.CopyToAsync(Stream.Null),setup.StandardOutput.BaseStream.CopyToAsync(Stream.Null));
                 await setup.WaitForExitAsync(token);
                 await drain;
-                if(setup.ExitCode!=0)throw new InvalidDataException("Setup failed. Check folder access, PowerShell and Git for Blender. Start-Server.cmd shows details.");
+                if(setup.ExitCode!=0)throw new InvalidDataException("Setup failed. Check private NTFS folder access and the original server identity. Start-Server.cmd shows details.");
             }
             token.ThrowIfCancellationRequested();
             Show("Starting private server…");
@@ -172,7 +172,11 @@ internal sealed class PrivateServer : IDisposable
                     KeysChanged?.Invoke();
                 } else if(parts is ["save-failed"]) Show("Could not update the saved key. Check your Windows account and folder access.");
                 else if(parts is ["busy"]) Show("Finish active jobs before changing keys.");
-                else if(parts is ["invite"]) InviteReady?.Invoke();
+                else if(parts is ["pair",var ip,var code] && code.Length==10 && code.All(Uri.IsHexDigit) && System.Net.IPAddress.TryParse(ip,out _)) {
+                    PairCode=code;PairAddress=ip;Changed?.Invoke();
+                } else if(parts is ["pair-end"]) {
+                    PairCode=null;Send("devices");Changed?.Invoke();
+                }
                 else if(parts is ["devices",..]) {
                     Devices=parts.Skip(1).Where(x=>Guid.TryParseExact(x,"N",out _)).ToArray();
                     Changed?.Invoke();
@@ -187,7 +191,7 @@ internal sealed class PrivateServer : IDisposable
             ClosePipe();
             broker?.Dispose();broker=null;
             OpenAI=Anthropic="empty";Active=false;
-            Devices=[];Address=null;
+            Devices=[];Address=PairCode=null;
             Show(result);
         }
     }

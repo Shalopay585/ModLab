@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -50,6 +51,7 @@ internal sealed class Desktop : IDisposable
         TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(13,0,13,0) };
     readonly TextBlock detail=new() {Foreground=Brushes.White,Margin=new Thickness(13,2,12,10),FontSize=14,TextWrapping=TextWrapping.NoWrap,LineHeight=21,MaxHeight=105,TextTrimming=TextTrimming.CharacterEllipsis};
     readonly ProgressBar progress=new() {IsIndeterminate=true,Height=3,BorderThickness=new Thickness(0),Background=Brushes.Transparent,Foreground=Brushes.Aquamarine};
+    readonly ActivityStrip layers=new() {Height=17,Margin=new Thickness(14,0,14,8)};
     readonly Window manager;
     readonly Action toggle;
     long nextRedirect;
@@ -67,10 +69,10 @@ internal sealed class Desktop : IDisposable
         HwndSource.FromHwnd(owner).AddHook(Message);
         label.Foreground=Brushes.Aquamarine;label.Margin=new Thickness(13,9,13,4);
         var contents=new StackPanel();
-        contents.Children.Add(progress);contents.Children.Add(label);contents.Children.Add(detail);
-        hud.Content=new Border {CornerRadius=new CornerRadius(13),BorderThickness=new Thickness(1),
-            BorderBrush=new SolidColorBrush(Color.FromArgb(120,91,191,200)),
-            Background=new LinearGradientBrush(Color.FromArgb(243,12,37,52),Color.FromArgb(248,18,20,39),20),Child=contents};
+        contents.Children.Add(progress);contents.Children.Add(label);contents.Children.Add(detail);contents.Children.Add(layers);
+        hud.Content=new Border {CornerRadius=new CornerRadius(18),BorderThickness=new Thickness(1),
+            BorderBrush=new SolidColorBrush(Color.FromArgb(155,163,219,242)),
+            Background=new LinearGradientBrush(Color.FromArgb(223,28,55,76),Color.FromArgb(235,19,23,45),66),Child=contents};
         strip=new WindowInteropHelper(hud).EnsureHandle();
         SetStyle(strip,-20,GetStyle(strip,-20) | (IntPtr)0x08000020);
     }
@@ -83,7 +85,7 @@ internal sealed class Desktop : IDisposable
         }
         return 0;
     }
-    public void Update(int pid,bool playing,string status,bool running,double? fraction=null)
+    public void Update(int pid,bool playing,string status,bool running,double? fraction=null,Job job=null)
     {
         var active=GetForegroundWindow();
         bool focused=pid!=0 && Owner(active)==pid;
@@ -110,13 +112,31 @@ internal sealed class Desktop : IDisposable
             label.Text=fraction!=null?"ESC    modAI     /     DELIVERY":running?"ESC    modAI     /     GENERATING":"ESC    modAI";
             progress.IsIndeterminate=fraction==null;
             if(fraction.HasValue) progress.Value=fraction.Value*100;
-            progress.Visibility=running || fraction!=null?Visibility.Visible:Visibility.Collapsed;
+            layers.Set(job);
+            layers.Visibility=job!=null?Visibility.Visible:Visibility.Collapsed;
+            progress.Visibility=fraction!=null?Visibility.Visible:Visibility.Collapsed;
             detail.Visibility=expanded?Visibility.Visible:Visibility.Collapsed;
-            if(detail.Text!=status) detail.Text=status;
+            if(detail.Text!=status) {
+                detail.Text=status;
+                if(expanded && SystemParameters.ClientAreaAnimation)
+                    detail.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(220)));
+            }
             double w=expanded?454:126,h=expanded?49+21*Math.Min(5,status.Split('\n').Length):38;
-            if(hud.Width!=w) hud.Width=w;
-            if(hud.Height!=h) hud.Height=h;
-            if(!hud.IsVisible) hud.Show();
+            if(job!=null)h+=25;
+            void Resize(DependencyProperty p,double to) {
+                double old=(double)hud.GetValue(p);
+                if((double)hud.GetAnimationBaseValue(p)==to)return;
+                hud.SetValue(p,to);
+                if(SystemParameters.ClientAreaAnimation && hud.IsVisible)
+                    hud.BeginAnimation(p,new DoubleAnimation(old,to,TimeSpan.FromMilliseconds(300)) {
+                        EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop});
+            }
+            Resize(FrameworkElement.WidthProperty,w); Resize(FrameworkElement.HeightProperty,h);
+            if(!hud.IsVisible) {
+                hud.Show();
+                if(SystemParameters.ClientAreaAnimation)
+                    hud.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)));
+            }
             SetWindowPos(strip,-1,bounds.Left+18,bounds.Top+18,0,0,0x11);
         } else if(hud.IsVisible) hud.Hide();
     }

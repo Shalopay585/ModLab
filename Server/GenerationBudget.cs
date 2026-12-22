@@ -1,5 +1,6 @@
 static partial class Author
 {
+    static readonly AsyncLocal<string?> Modeling=new();
     internal static readonly TimeSpan DesignWindow=TimeSpan.FromMinutes(30);
     const int DesignPasses=3,FinishPasses=2;
     const string FinishRules="""
@@ -18,11 +19,12 @@ static partial class Author
     };
 
     readonly record struct Pass(bool Finishing,int Number) {
-        public string Label=>Finishing?$"Finishing {Number}/{FinishPasses}":$"Design {Number}/{DesignPasses}";
+        public string Label=>Finishing?$"Finishing {Number}/{FinishPasses}":Number>DesignPasses?"Integrated refinement":$"Design {Number}/{DesignPasses}";
     }
     static object Timing(Job job,Pass pass=default) {
         int elapsed=Math.Max(0,(int)(DateTimeOffset.UtcNow-job.Started).TotalSeconds);
         return new {
+            running=AgentTimeline.Running(),modeling=Modeling.Value??"Blender",
             ambition=job.Ambition??"low",elapsedSeconds=elapsed,
             designSecondsRemaining=pass.Finishing?0:Math.Max(0,(int)DesignWindow.TotalSeconds-elapsed),
             phase=pass.Number==0?"Brief":pass.Label,
@@ -36,6 +38,8 @@ static partial class Author
         readonly CancellationTokenSource design;
         readonly DateTimeOffset deadline;
         int designs,finishes;
+        bool integrated;
+        public void ReserveIntegration()=>integrated=true;
         public AttemptBudget(Job job,CancellationToken stop) {
             deadline=job.Started+DesignWindow;
             design=CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -45,7 +49,7 @@ static partial class Author
         }
         public CancellationToken DesignToken=>design.Token;
         public bool Expired=>design.IsCancellationRequested || DateTimeOffset.UtcNow>=deadline;
-        public bool CanImprove=>designs<DesignPasses && !Expired && finishes==0;
+        public bool CanImprove=>designs<DesignPasses+(integrated?1:0) && !Expired && finishes==0;
         public bool CanRepair=>finishes<FinishPasses;
         public Pass Begin() {
             if(CanImprove) return new(false,++designs);

@@ -6,7 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
-// One explicit interface, one outstanding invitation. No discovery, forwarding or firewall edits.
+// One explicitly selected private interface. Discovery never broadcasts credentials.
 sealed class Sharing : IDisposable
 {
     public const int Port=48738;
@@ -77,6 +77,54 @@ sealed class Sharing : IDisposable
             Console.WriteLine(inviteFile);
         }
     }
+    public string Fingerprint=>Certificate.GetCertHashString(HashAlgorithmName.SHA256);
+    TaskCompletionSource<bool>? pending;
+    string? pendingCode;
+    public async Task<string?> Request(string nonce,IPAddress remote,bool managed,CancellationToken token) {
+        if(nonce.Length!=64 || !nonce.All(Uri.IsHexDigit) || !OnNetwork(remote)) return null;
+        var code=Convert.ToHexString(Digest(Fingerprint+nonce))[..10];
+        var answer=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock(gate) {
+            if(pending!=null || clients.Count>=128) return null;
+            pending=answer;
+            pendingCode=code;
+        }
+        try {
+            Console.WriteLine(managed?$"MODLAB pair {remote} {code}":$"Verify {code} on {remote}, then enter allow {code}");
+            if(!await answer.Task.WaitAsync(TimeSpan.FromSeconds(55),token))return null;
+            lock(gate) return Issue();
+        } catch(TimeoutException) {return null;}
+        finally {
+            lock(gate) {pending=null;pendingCode=null;}
+            if(managed) Console.WriteLine("MODLAB pair-end");
+        }
+    }
+    public void Decide(string code,bool allow) {
+        lock(gate) if(code==pendingCode)pending?.TrySetResult(allow);
+    }
+    bool OnNetwork(IPAddress peer) {
+        if(peer.AddressFamily!=AddressFamily.InterNetwork) return false;
+        var adapter=NetworkInterface.GetAllNetworkInterfaces().SelectMany(n=>n.GetIPProperties().UnicastAddresses)
+            .FirstOrDefault(p=>p.Address.Equals(Address));
+        if(adapter==null || adapter.PrefixLength<8) return false;
+        return Address.GetAddressBytes().Zip(peer.GetAddressBytes()).Zip(adapter.IPv4Mask.GetAddressBytes())
+            .All(x=>((x.First.First^x.First.Second)&x.Second)==0);
+    }
+    public async Task Advertise(CancellationToken stop) {
+        try {
+            var nic=NetworkInterface.GetAllNetworkInterfaces().SelectMany(n=>n.GetIPProperties().UnicastAddresses)
+                .First(p=>p.Address.Equals(Address));
+            if(nic.PrefixLength is <8 or >30) return;
+            var broadcast=IPAddress.IsLoopback(Address)?Address:
+                new IPAddress(Address.GetAddressBytes().Zip(nic.IPv4Mask.GetAddressBytes(),(a,b)=>(byte)(a|~b)).ToArray());
+            using var udp=new UdpClient(new IPEndPoint(Address,0)){EnableBroadcast=true};
+            var bytes=Encoding.ASCII.GetBytes("ModLab7 "+Fingerprint);
+            while(!stop.IsCancellationRequested) {
+                await udp.SendAsync(bytes,new IPEndPoint(broadcast,48737),stop);
+                await Task.Delay(1400,stop);
+            }
+        } catch(OperationCanceledException) {} catch(SocketException) {} catch(InvalidOperationException) {}
+    }
     public string? Pair(string secret)
     {
         lock(gate) {
@@ -84,12 +132,15 @@ sealed class Sharing : IDisposable
                 !CryptographicOperations.FixedTimeEquals(invitation,Digest(secret))) return null;
             invitation=null;
             File.Delete(inviteFile);
+            return Issue();
+        }
+    }
+    string Issue() {
             string token=Secret(),id=Guid.NewGuid().ToString("N");
             clients.Add(id,Convert.ToHexString(Digest(token)));
             Save();
             Console.WriteLine("Paired device "+id);
             return id+"."+token;
-        }
     }
     public string? Identify(string credential)
     {

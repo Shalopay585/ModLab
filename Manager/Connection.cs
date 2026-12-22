@@ -1,7 +1,11 @@
 #if MODLAB_VERSIONED
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
 using System.Net.NetworkInformation;
 using System.Threading.Tasks;
 using System.Windows;
@@ -19,6 +23,55 @@ internal partial class Panel
     string[] privateAdapters;
     bool OnPrivate=>host.Private && privateServer.Ready && string.Equals(host.OwnerPath,
         Path.Combine(privateServer.Folder,"private","owner.key"),StringComparison.OrdinalIgnoreCase);
+    readonly Dictionary<string,string> nearby=new();
+    bool scanning;
+    async Task ScanNetwork() {
+        if(scanning) return;
+        scanning=true;
+        nearby.Clear();
+        privateNote="Listening for local servers…";
+        try {
+            using var client=new UdpClient(48737);
+            using var end=new CancellationTokenSource(3200);
+            while(nearby.Count<16) {
+                var reply=await client.ReceiveAsync(end.Token);
+                if(reply.Buffer.Length!=72) continue;
+                var ip=reply.RemoteEndPoint.Address;
+                if(!ip.Equals(IPAddress.Loopback) && !NetworkInterface.GetAllNetworkInterfaces().Any(n=>n.OperationalStatus==OperationalStatus.Up &&
+                    n.GetIPProperties().UnicastAddresses.Any(local=>local.Address.AddressFamily==AddressFamily.InterNetwork &&
+                        !local.Address.Equals(ip) && local.PrefixLength>=8 &&
+                        local.Address.GetAddressBytes().Zip(ip.GetAddressBytes()).Zip(local.IPv4Mask.GetAddressBytes())
+                            .All(x=>((x.First.First^x.First.Second)&x.Second)==0))))continue;
+                var message=System.Text.Encoding.ASCII.GetString(reply.Buffer);
+                if(message.StartsWith("ModLab7 ") && message[8..].All(Uri.IsHexDigit))
+                    nearby[reply.RemoteEndPoint.Address.ToString()]=message[8..];
+            }
+        } catch(OperationCanceledException) {}
+          catch(Exception e) when(e is SocketException or NetworkInformationException) {nearby.Clear();}
+          finally {
+            scanning=false;
+            privateNote=nearby.Count==0?"No servers found. Check LAN or VPN and allow UDP 48737.":null;
+            if(!closing && page==4 && !playing && !busy)Draw();
+          }
+    }
+    void LocalHosts() {
+        var row=Controls(section);
+        row.Children.Add(Small(scanning?"Finding servers…":"Refresh local servers",ScanNetwork,false,!scanning));
+        foreach(var (address,pin) in nearby.ToArray()) {
+            row.Children.Add(Small("Connect   "+address,async ()=>{
+                string match="";
+                var link=await PeerLink.Local(address,pin,code=>{
+                    match=code;
+                    notice="Compare "+code+" on the host and approve there.";
+                    UpdateStatus();
+                });
+                if(closing || MessageBox.Show(this,"Only trust this server if its owner confirmed "+match+" on "+address+". Continue?",
+                    "Verify local server",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                await Host.Trust(link);
+                await SwitchProfile(new Host(true));
+            },true));
+        }
+    }
     void WireServer() {
         privateServer.Changed+=()=>{
             if(!privateServer.Active){openBox.Clear();anthropicBox.Clear();privateNote=null;nextPoll=0;}
@@ -26,14 +79,6 @@ internal partial class Panel
         };
         privateServer.KeysChanged+=()=>{
             if(OnPrivate) _=host.Discover(true);
-        };
-        privateServer.InviteReady+=()=>{
-            try {
-                if(page!=4 || playing || closing)return;
-                Clipboard.SetText(File.ReadAllText(Path.Combine(privateServer.Folder,"Data","private","Invite.txt")));
-                privateNote="One-use invite copied. Send it privately within 15 minutes.";
-            } catch(Exception){privateNote="Could not copy. Create a new invite.";}
-            if(!busy)Draw();
         };
     }
     Task UsePrivate()=>SwitchProfile(Host.OpenPrivate(privateServer.Folder),true);
@@ -74,29 +119,23 @@ internal partial class Panel
                 return Task.CompletedTask;
             },server.Folder==null));
             privateAdapters??=Adapters();
-            var access=new ContextMenu {Background=ColorBrush("#1D3043"),Foreground=Brushes.White,BorderBrush=ColorBrush("#47647E")};
-            var adapter=Small((server.Adapter=="loopback-test"?"This PC only":Abbreviate(server.Adapter,25))+"   ▾",()=>{
-                access.IsOpen=true;return Task.CompletedTask;
-            });
-            access.PlacementTarget=adapter;
-            access.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
-            foreach(string name in new[]{"loopback-test"}.Concat(privateAdapters)) {
-                var choice=new MenuItem {Header=name=="loopback-test"?"This PC only":"Share on "+name.Replace("_","__"),
-                    IsCheckable=true,IsChecked=name==server.Adapter,Foreground=server.Adapter==name?Mint:Brushes.White};
-                choice.Click+=(_,_)=>{server.Adapter=name;Draw();};
-                access.Items.Add(choice);
-            }
-            adapter.ToolTip="Choose a private network to allow invited devices.";
-            row.Children.Add(adapter);
+            var names=new[]{"loopback-test"}.Concat(privateAdapters).ToArray();
+            row.Children.Add(Picker(names,server.Adapter,n=>n=="loopback-test"?"This PC only":"Local network   ·   "+n,
+                n=>{server.Adapter=n;Draw();}));
             row.Children.Add(Small("Start private server",StartPrivate,true,server.Folder!=null));
             box.Children.Add(Line(server.Adapter=="loopback-test"?
                 "Your server uses a separate mod library. Closing ModLab lets accepted jobs finish before the server stops.":
-                "Paired players on this network can use your provider quota. Invite only trusted players.",Sub,13));
+                "Paired players on this network can use your provider quota. Approve only matching codes on trusted devices.",Sub,13));
         } else if(server.Ready) {
             if(!OnPrivate) row.Children.Add(Small("Connect to my server",UsePrivate,true));
             row.Children.Add(Small("Stop server",()=>{server.Stop();return Task.CompletedTask;}));
             if(server.Shared) {
-                row.Children.Add(Small("Copy new invite",()=>{server.Send("invite");return Task.CompletedTask;}));
+                if(server.PairCode is string code) {
+                    box.Children.Add(Line("Compare "+code+" on "+server.PairAddress+" before allowing this device.",Mint,14,true));
+                    var request=Controls(box);
+                    request.Children.Add(Small("Allow device",()=>{server.Send("allow "+code);return Task.CompletedTask;},true));
+                    request.Children.Add(Small("Decline",()=>{server.Send("deny "+code);return Task.CompletedTask;}));
+                }
                 row.Children.Add(Small("Refresh devices",()=>{server.Send("devices");return Task.CompletedTask;}));
                 foreach(var device in server.Devices) {
                     var deviceRow=Controls(box);

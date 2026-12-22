@@ -8,11 +8,13 @@ static class AgentTimeline
     static readonly AsyncLocal<string?> subject=new();
     sealed class JobClock(DateTimeOffset start) {
         public int Count;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<int,AgentSpan> Active=new();
         readonly long offset=Math.Max(0,(long)(DateTimeOffset.UtcNow-start).TotalMilliseconds);
         readonly Stopwatch watch=Stopwatch.StartNew();
         public long Now=>offset+watch.ElapsedMilliseconds;
     }
     static readonly AsyncLocal<JobClock?> clock=new();
+    public static object[] Running()=>clock.Value?.Active.Values.Select(s=>(object)new {s.Role,s.Subject,s.Task,elapsed=(Now-s.Start)/1000}).ToArray()??[];
     static long Now=>clock.Value?.Now??0;
     sealed class Restore(Action action):IDisposable {public void Dispose()=>action();}
     public static IDisposable Attach(DateTimeOffset started,Action<AgentSpan,bool> emit) {
@@ -32,8 +34,8 @@ static class AgentTimeline
     public sealed class Interval(AgentSpan item,CancellationToken token):IDisposable {
         bool done;
         public void Complete()=>done=true;
-        public void Dispose()=>sink.Value?.Invoke(item with {End=Math.Max(item.Start,Now),
-            Result=done?"done":token.IsCancellationRequested?"cancelled":"failed"},true);
+        public void Dispose(){ clock.Value?.Active.TryRemove(item.Id,out _);sink.Value?.Invoke(item with {End=Math.Max(item.Start,Now),
+            Result=done?"done":token.IsCancellationRequested?"cancelled":"failed"},true);}
     }
     public static Interval Start(string role,CancellationToken token,string? action=null) {
         var model=subject.Value??"";
@@ -60,10 +62,12 @@ static class AgentTimeline
             "Shaders"=>("Shader author","Build materials and rendering"),
             "Edit"=>("Main modAI","Patch gameplay"),
             "Quick"=>("Main modAI","Write gameplay"),
+            "Geometry"=>("3D artist","Construct procedural mesh"),
             "Direct"=>("Main modAI","Build gameplay"),
             _=>("Main modAI",role)
         };
         var span=new AgentSpan(clock.Value is {} timer?Interlocked.Increment(ref timer.Count):0,name,model,action??work,Now);
+        if(clock.Value is {} current) current.Active[span.Id]=span;
         sink.Value?.Invoke(span,false);
         return new(span,token);
     }

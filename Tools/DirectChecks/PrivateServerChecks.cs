@@ -1,5 +1,8 @@
 #if MODLAB_CHECK_LOCAL && MODLAB_VERSIONED
 using System;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -12,10 +15,54 @@ using ModLab;
 // No real credentials, no discovery requests to API providers and no game or generation.
 static class PrivateServerChecks
 {
+    static async Task CheckDiscovery(string prefix) {
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token=deadline.Token;
+        using var udp=new UdpClient(new IPEndPoint(IPAddress.Loopback,48737));
+        var start=new ProcessStartInfo(Path.Combine(prefix,"runtime","dotnet.exe")) {
+            WorkingDirectory=Path.Combine(prefix,"Host"),UseShellExecute=false,CreateNoWindow=true,
+            RedirectStandardInput=true,RedirectStandardOutput=true
+        };
+        start.ArgumentList.Add("ModHost.dll");
+        start.ArgumentList.Add("--standalone");
+        using var process=Process.Start(start)!;
+        async Task<string> ReadUntil(string marker) {
+            while(await process.StandardOutput.ReadLineAsync(token) is string line) {
+                if(line.StartsWith(marker,StringComparison.Ordinal))return line[marker.Length..];
+            }
+            throw new InvalidDataException("Standalone host stopped.");
+        }
+        try {
+            process.StandardInput.WriteLine();
+            var packet=await udp.ReceiveAsync(token);
+            var beacon=System.Text.Encoding.ASCII.GetString(packet.Buffer);
+            if(!beacon.StartsWith("ModLab7 ") || beacon.Length!=72)throw new InvalidDataException("Expected private beacon.");
+            string code=null;
+            var pairing=PeerLink.Local("127.0.0.1",beacon[8..],value=>code=value);
+            var pending=await ReadUntil("Verify ");
+            if(code==null || !pending.StartsWith(code+" on "))throw new InvalidDataException("Pairing code mismatch.");
+            process.StandardInput.WriteLine("allow "+code);
+            using var http=(await pairing.WaitAsync(token)).Connect();
+            var id=await ReadUntil("Paired device ");
+            http.DefaultRequestHeaders.Add(LocalProof.ReleaseHeader,LocalProof.Build(Package.Version));
+            if(await http.GetStringAsync("health",token)!="modlab-author-7")throw new Exception("Guest rejected.");
+            process.StandardInput.WriteLine("revoke "+id);
+            await ReadUntil("Revoked ");
+            using var gone=await http.GetAsync("health",token);
+            if(gone.StatusCode!=HttpStatusCode.Unauthorized)throw new Exception("Revoked guest retained access.");
+            process.StandardInput.WriteLine("stop");
+            await process.WaitForExitAsync(token);
+            if(process.ExitCode!=0)throw new Exception("Standalone host exited abnormally.");
+            Console.WriteLine("PASS  Local discovery, matching approval codes, TLS guest access and revocation.");
+        } finally {
+            if(!process.HasExited) {process.Kill(true);await process.WaitForExitAsync();}
+        }
+    }
+
     public static async Task Run(string zip) {
         Environment.SetEnvironmentVariable("OPENAI_API_KEY",null);
         Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY",null);
-        if(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(a=>a.Port==48740))
+        if(System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(a=>a.Port is 48738 or 48740))
             throw new InvalidOperationException("A server is already running.");
         var scratch=Directory.CreateTempSubdirectory("ModLab Service ");
         var prefix=Path.Combine(scratch.FullName,"ModLab-Server");
@@ -65,7 +112,8 @@ static class PrivateServerChecks
                 }
             }
             Console.WriteLine("PASS  Graceful stop and manager disconnect.");
-            File.AppendAllText(Path.Combine(prefix,"Tools/Start-Server.ps1"),"\n# changed");
+            await CheckDiscovery(prefix);
+            File.AppendAllText(Path.Combine(prefix,"Start-Server.cmd"),"\n# changed");
             try {PrivateServer.Verify(prefix,CancellationToken.None);throw new Exception("Modified package accepted");}
             catch(InvalidDataException){Console.WriteLine("PASS  Modified setup script rejected.");}
         } finally {

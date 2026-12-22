@@ -29,7 +29,8 @@ static partial class Author
         }
         if(!rules.ToString().Contains("Never access other processes",StringComparison.Ordinal))
             throw new InvalidDataException("Missing Direct author boundaries.");
-        if(Providers.Artist=="procedural") rules.AppendLine("Use procedural materials throughout. Leave every image prompt empty. Blender and custom shaders are available.");
+        if(Providers.Artist=="procedural") rules.AppendLine("Use procedural materials throughout. Leave every image prompt empty. Custom shaders are available.");
+        rules.AppendLine("Available modeling backend: "+(Modeling.Value??"Blender")+". Use Model for all assigned assets. Use procedural Unity meshes for changing geometry.");
         var api=new Dictionary<string,object> {["instructions"]=rules.ToString()};
         if((Has("rays") || basis?.views.Any(v=>v.field.StartsWith("rtxpt ",StringComparison.Ordinal))==true) &&
             guide.Contains("rtxpt 2",StringComparison.Ordinal)){

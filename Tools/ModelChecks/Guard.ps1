@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 if($Folder -cnotmatch '^artifacts/(ModelSmoke[A-Za-z0-9-]*|App-\d+\.\d+\.\d+)$'){throw 'Expected an isolated check or numbered release.'}
 $service=(Resolve-Path "$Folder/Host").Path
 $blender=[IO.File]::ReadAllText("$service/author/blender.txt").Trim()
-function Invoke-ArtistProbe([string]$Script,[int]$Expected,[switch]$Cancel) {
+function Invoke-ArtistProbe([string]$Script,[int]$Expected,[switch]$Cancel,[switch]$ShapeOnly) {
     $info=[Diagnostics.ProcessStartInfo]::new("$service/ModelGuard.exe")
     $info.UseShellExecute=$false
     $info.CreateNoWindow=$true
@@ -17,7 +17,7 @@ function Invoke-ArtistProbe([string]$Script,[int]$Expected,[switch]$Cancel) {
     try {
         $copy=$proc.StandardOutput.BaseStream.CopyToAsync($buf)
         $errors=$proc.StandardError.ReadToEndAsync()
-        $proc.StandardInput.WriteLine((@{python=$Script;focus=@()}|ConvertTo-Json -Compress))
+        $proc.StandardInput.WriteLine((@{python=$Script;focus=@();shapeOnly=[bool]$ShapeOnly}|ConvertTo-Json -Compress))
         if($Cancel){Start-Sleep -Milliseconds 1500; $proc.StandardInput.Close()}
         if(!$proc.WaitForExit(60000)){throw 'Guard did not finish'}
         $copy.GetAwaiter().GetResult() | Out-Null
@@ -137,6 +137,46 @@ try {
     }
     if($reader.BaseStream.Position -ne $parts.Length){throw 'Invalid mesh data'}
 } finally {$reader.Dispose()}
+$organicRecipe=@'
+import bpy
+import Forge as F
+bpy.ops.wm.read_factory_settings(use_empty=True)
+mat = F.finish("metal")
+rings = [(0,0,0,.12,.1),(0,0,.15,.15,.13),(.025,0,.33,.09,.08)]
+torso = F.loft("Torso",rings,mat)
+arm = F.loft("Arm",[(.15,0,.08,.03,.03),(.14,0,.21,.06,.05),(.13,0,.29,.045,.04)],mat,(.13,0,.27),parent=torso)
+F.sculpt(torso,26)
+'@
+$organic=Invoke-ArtistProbe $organicRecipe 0
+$shape=Invoke-ArtistProbe $organicRecipe 0 -ShapeOnly
+if([BitConverter]::ToInt32($shape,8) -ne 64 -or $shape.Length -ge $organic.Length){throw 'Lightweight shape pass failed'}
+if($env:MODLAB_CHECK_POSES -eq '1') {
+    $view=New-Item -ItemType Directory -Path "$Folder/pose-$([guid]::NewGuid().ToString('N'))"
+    foreach($phase in 'shape','material'){
+        $current=if($phase -eq 'shape'){$shape}else{$organic}
+        [IO.File]::WriteAllBytes("$view/asset.bin",$current)
+        $hash=(Get-FileHash "$view/asset.bin").Hash
+        $start=[Diagnostics.ProcessStartInfo]::new($blender)
+        $start.UseShellExecute=$false
+        $start.CreateNoWindow=$true
+        $start.WorkingDirectory=$view.FullName
+        $start.Environment['BLENDER_USER_RESOURCES']="$view/settings"
+        foreach($argument in '-b','--factory-startup','--disable-autoexec','-t','4','--python-exit-code','1','-P',
+            "$service/author/Studio.py",'--',$phase,$hash,'1','Arm','Torso'){
+            $start.ArgumentList.Add($argument)
+        }
+        $studio=[Diagnostics.Process]::Start($start)
+        try{
+            if(!$studio.WaitForExit(150000)){$studio.Kill($true);throw "Studio $phase timeout"}
+            if($studio.ExitCode){throw "Studio $phase failed"}
+        }finally{$studio.Dispose()}
+    }
+    foreach($file in 'details.png','profiles.png','surface.png','model.glb','source.blend'){
+        if(!(Test-Path "$view/$file")){throw "Missing $file"}
+    }
+    "Studio poses, materials and GLB round-trip passed."
+}
+if($organic.Length -lt 64){throw 'Organic helper export failed'}
 $null=Invoke-ArtistProbe "raise ValueError('repair-marker')" 2
 $null=Invoke-ArtistProbe 'import time; time.sleep(90)' 1 -Cancel
 "Blender isolation, aligned sRGB and roughness ($changes samples), normal detail ($relief samples), modifiers, hierarchy, script errors and cancellation passed."

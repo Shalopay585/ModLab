@@ -74,6 +74,18 @@ def evaluate():
                 materials.append(mat)
             part = name[:24]+'_slot'+str(index) if index else name
             chunks.append((node, part, nodes[obj] if index else parent, materials.index(mat), slot))
+    # Match Studio's winding test before spending time on UVs and material baking.
+    issues = []
+    for obj in originals:
+        mesh = chunks[nodes[obj][0]][0].data
+        for t in mesh.loop_triangles:
+            if t.area <= 1.e-14:
+                continue
+            normals = sum((mesh.corner_normals[j].vector for j in t.loops), Vector())
+            if t.normal.dot(normals) <= 0:
+                issues.append(obj.name + " face " + str(t.polygon_index))
+                break
+    require(not issues, "Fix winding or split normals on " + ", ".join(issues[:16]))
     for obj in originals:
         obj.hide_render = True
         obj.hide_set(True)
@@ -164,7 +176,7 @@ def maps(materials, size):
         yield c,n,m
 
 
-def export(keep):
+def export(keep, shape_only=False):
     objects, chunks, materials, total = evaluate()
     layout(objects, keep)
     size = int(sys.argv[-1])
@@ -174,10 +186,15 @@ def export(keep):
     def write(fmt,*args):
         buf.write(struct.pack('<'+fmt,*args))
     write('4sI',b'MDL1',len(materials))
-    for arrays in maps(materials, size):
-        write('I',size)
-        for a in arrays:
-            buf.write(a.tobytes())
+    if shape_only:
+        for _ in materials:
+            write('I',64)
+            buf.write(bytes(64*64*12))
+    else:
+        for arrays in maps(materials, size):
+            write('I',size)
+            for a in arrays:
+                buf.write(a.tobytes())
     write('I',len(chunks))
     def unity(v):
         return v.x,v.z,v.y
@@ -211,7 +228,7 @@ try:
     spec = json.loads(Path(__file__).with_name('model.json').read_bytes())
     scope = {'__name__':'__main__','bpy':bpy,'np':np,'keep_uv':False}
     exec(compile(spec['python'], 'specialist.py', 'exec'), scope)
-    export(scope['keep_uv'])
+    export(scope['keep_uv'], spec.get('shapeOnly', False))
 except BaseException as error:
     frames = traceback.extract_tb(error.__traceback__)
     lines = [str(f.lineno) for f in frames if f.filename == 'specialist.py']

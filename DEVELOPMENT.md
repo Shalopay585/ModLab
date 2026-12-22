@@ -22,6 +22,8 @@ The [worker guide](ModAI/Worker.md) covers every job. [Direct](ModAI/Direct.md) 
 
 The [model guide](ModAI/Model.md) and [Blender helpers](ModAI/Forge.py) describe the shared techniques available to artists. [Library staging](Tools/Stage-ModelLibraries.ps1) fetches pinned dependencies. A new modeling feature needs matching review, validation, Unity import, delivery limits and editable recovery data. For UI work, follow the themed interaction and visual direction guidance in the Direct guide. Keep gameplay instructions separate from implementation details in review.
 
+The [0.7.0 roadmap](ROADMAP-0.7.0.md) tracks generation changes and the manual acceptance run. Keep pinned library revisions in sync between development staging and [portable setup](Server/Portable.cs). Release tooling still uses PowerShell 7.2 or newer. The installed host uses its own .NET runtime and starts through the signed file manifest in Connection or directly through `Start-Server.cmd`.
+
 [TeamAuthor](Server/TeamAuthor.cs) assembles partial ModEntry classes against a typed plan. Four independent developer slots are separate from ten artist slots. [Forge](ModAI/Forge.py) supplies tested construction tools. Shared functions remain local to one job and expand into the reviewed recipe. [Activity](Manager/Activity.cs) renders live and saved timelines from the same recorded intervals.
 
 Run the staged host with `--check-iteration` for local scheduling, merge and rollback checks. The optional `--check-authors` uses live Codex quota to exercise a small team creation through independent review and isolated compilation without running the game.
@@ -35,11 +37,11 @@ A screened request can start modeling while gameplay is being authored. Jobs hav
 3. With the local server stopped, check the actual server archive using the matching release’s harness. For example, in PowerShell run the following from the root.
 
    ```powershell
-   $version = '0.6.0'
+   $version = '0.7.0'
    & "./artifacts/App-$version/Checks/DirectChecks.exe" --check-private "./artifacts/Delivery/ModLab-Server-$version-Win64.zip"
    ```
 
-   This checks an isolated loopback server, disposable credentials, restart, owner authentication, shutdown and tamper rejection. It does not test generation. For a provider change, verify a real request, review the delivered result, explicitly apply it and check offline reload. For network changes, also check a second device, revocation and interrupted transfers.
+   This checks an isolated loopback server, disposable credentials, restart, owner authentication, shutdown, standalone discovery, TLS guest pairing, revocation and tamper rejection. Keep TCP 48738 and 48740 and UDP 48737 free for the check. For a provider change, verify a real request, review the delivered result, explicitly apply it and check offline reload. For network changes, also check a second device, revocation and interrupted transfers.
 4. Publish only the client and server ZIPs from the same successful build under one version tag. Record their SHA-256 hashes and build prerequisites. Keep the original ZIPs untouched. Never upload an installation that has already run.
 
 ## Moving to another machine

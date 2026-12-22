@@ -145,8 +145,8 @@ if phase == 'shape':
     measured = dict(zip(('width','depth','height'),np.ptp(points,axis=0).round(6).tolist()))
     measured['baseZ'] = float(points[:,2].min().round(6))
     (root/'measurements.json').write_text(json.dumps(measured),encoding='utf8')
-front = (0,-1,0)
-angle = (.7,-1,.57)
+front = (0,1,0)
+angle = (.7,1,.57)
 focus = [models[n] for n in targets if n in models][:3] or list(models.values())[:3]
 
 
@@ -157,11 +157,12 @@ def view(target,direction,width):
     cam.data.ortho_scale = max(e*1.05,extent*.07)*width
 
 
-def sheet(name,shots,cols,pixels):
+def sheet(name,shots,cols,pixels,prepare=None):
     rows = math.ceil(len(shots)/cols)
     scene.render.resolution_x = scene.render.resolution_y = pixels
     result = np.zeros((rows*pixels,cols*pixels,4),'f')
     for i,(target,direction) in enumerate(shots):
+        if prepare: prepare(i)
         view(target,direction,1)
         path = str(root/'shot.png')
         scene.render.filepath = path
@@ -179,9 +180,19 @@ def sheet(name,shots,cols,pixels):
 
 
 if phase=='shape':
-    sheet('profiles',[(None,d) for d in [front,(0,1,0),(1,0,0),(-1,0,0)]],2,380)
-    sheet('angles',[(None,d) for d in [(0,0,1),(0,0,-1),angle,(-.7,1,.44)]],2,380)
-    sheet('details',[(obj,angle) for obj in focus],len(focus),440)
+    sheet('profiles',[(None,d) for d in [front,(0,-1,0),(1,0,0),(-1,0,0)]],2,380)
+    sheet('angles',[(None,d) for d in [(0,0,1),(0,0,-1),angle,(-.7,-1,.44)]],2,380)
+    moving = [models[n] for n in required if n in models]
+    if moving:
+        poses = [-1,0,1]
+        def pose(index):
+            for j,obj in enumerate(moving):
+                obj.rotation_euler.x = poses[index] * (.42 if j%2 else -.42)
+            bpy.context.view_layer.update()
+        sheet('details',[(None,angle)]*3,3,440,pose)
+        pose(1)
+    else:
+        sheet('details',[(obj,angle) for obj in focus],len(focus),440)
 
 
 def finish():

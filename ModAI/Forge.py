@@ -159,3 +159,53 @@ def weathered(name, color, wear, scale=18, metallic=.65, roughness=.38):
     for node, slot in ((ramp,'Base Color'), (rough,'Roughness'), (bump,'Normal')):
         tree.links.new(node.outputs[0], shader.inputs[slot])
     return material
+
+def loft(name, rings, material, pivot=(0,0,0), sides=16, smooth=1, parent=None):
+    """Closed elliptical cross sections, with absolute centers and pivot in Blender space."""
+    import math
+    if not 2 <= len(rings) <= 96 or not 6 <= sides <= 64 or smooth not in (0,1,2):
+        raise ValueError("Check ring count, sides and smoothing")
+    verts, faces = [], []
+    for i,(x,y,z,rx,ry) in enumerate(rings):
+        if min(rx,ry)<=0 or (i and z<=rings[i-1][2]):
+            raise ValueError("Positive radii and increasing heights required")
+        for j in range(sides):
+            a = math.tau*j/sides
+            verts.append(Vector((x+rx*math.cos(a),y+ry*math.sin(a),z))-Vector(pivot))
+            if i:
+                u = (i-1)*sides+j
+                v = (i-1)*sides+(j+1)%sides
+                faces.append((u,v,v+sides,u+sides))
+    faces.extend([tuple(reversed(range(sides))),tuple(range(len(verts)-sides,len(verts)))])
+    data = bpy.data.meshes.new(name)
+    data.from_pydata(verts,[],faces)
+    data.update()
+    obj = bpy.data.objects.new(name,data)
+    bpy.context.collection.objects.link(obj)
+    data.materials.append(material)
+    obj.location = pivot
+    if parent:
+        bpy.context.view_layer.update()
+        obj.parent = parent
+        obj.matrix_parent_inverse = parent.matrix_world.inverted()
+    for face in data.polygons:
+        face.use_smooth = bool(smooth) or len(face.vertices)==4
+    if smooth:
+        sub = obj.modifiers.new("Contour","SUBSURF")
+        sub.levels = sub.render_levels = smooth
+    return obj
+
+
+def sculpt(obj, resolution=50):
+    """Voxel union and gentle smoothing for a single static mesh with overlapping volumes."""
+    if obj.type!='MESH' or not 12 <= resolution <= 96:
+        raise ValueError("Use a mesh and 12-96 voxels across")
+    bpy.context.view_layer.update()
+    span = max(v.co.length for v in obj.data.vertices)
+    remesh = obj.modifiers.new("Fuse volumes","REMESH")
+    remesh.mode = 'VOXEL'
+    remesh.voxel_size = max(.0005,2*span/resolution)
+    remesh.use_smooth_shade = True
+    smooth = obj.modifiers.new("Soften","SMOOTH")
+    smooth.iterations = 3
+    return obj

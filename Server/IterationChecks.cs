@@ -49,6 +49,37 @@ static partial class Author
     // Pure data checks. No model, generated assembly, signer or Unity process.
     internal static void CheckIteration() {
         CheckTeams(Check);
+        Check(ChangedPercent([0,0,0,8,8,8],[16,16,16,8,8,9])==50 &&
+            ChangedPercent([4,4,4],[4,4,4])==0,"frame measurements distinguish motion from small pixel noise");
+        var contract=new ModelRequest("Pilot","0.75 x 1.8 x 0.5 root between feet",["Head","Arm"],[]);
+        var kit=new ModelKit();
+        var proxy=PreviewPart(contract,kit);
+        Check(proxy.Directory=="" && ModLab.ModelAsset.Verify(proxy.Data).SequenceEqual(contract.parts),
+            "preview carries all required model pivots");
+        var assembled=proxy with {Directory="reviewed"};
+        kit.Live[proxy.Key]=assembled;
+        Check(PreviewPart(contract,kit)==assembled,"finished parts replace proxies without changing source");
+        var pieces=new[]{"box","oval","cylinder","cone"}.Select((shape,i)=>new Piece(
+            "Part"+i,i-1,shape,[0,i,0],[0,i,0],[.5f,1,.5f],[15,20,0],"E9967A")).ToArray();
+        Check(ModLab.ModelAsset.Verify(MeshData(new(pieces),["Part0"])).Length==4,"bounded procedural primitives and hierarchy");
+        try {MeshData(new(pieces),["Missing"]);throw new Exception("Missing joint accepted");}catch(ModelIssue){}
+        Check(Controls("wAdr")==0x52444157 && Controls("click")==1 && Controls("")==0,"bounded virtual inputs");
+        try {Controls("W+R");throw new Exception("Invalid test accepted");}catch(InvalidDataException){}
+        var testHome=Directory.CreateTempSubdirectory("ModLab-pair-check-");
+        try {
+            using var share=new Sharing(testHome.FullName,"loopback-test");
+            string nonce=Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            string code=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.ASCII.GetBytes(share.Fingerprint+nonce)))[..10];
+            var request=share.Request(nonce,System.Net.IPAddress.Loopback,false,default);
+            share.Decide("wrong",true);
+            Check(!request.IsCompleted,"unconfirmed local pairing remains pending");
+            share.Decide(code,true);
+            var device=request.GetAwaiter().GetResult()!;
+            Check(device!=null && share.Identify(device)==device[..32],"confirmed guest recognized");
+            share.Revoke(device![..32]);
+            Check(share.Identify(device)==null,"revoked device denied");
+        } finally {testHome.Delete(true);}
         static void Check(bool pass,string name) {
             if(!pass) throw new InvalidDataException("Failed "+name);
             Console.WriteLine("PASS  "+name);
@@ -207,6 +238,13 @@ static partial class Author
                 || NeedsChange(new Eye("accept","Clear"),improve)) throw new Exception("Wrong visual gate.");
         }
         Check(!budget.CanImprove && budget.CanRepair,"tests are free, third pass stops polish but permits repairs");
+        using(var integrated=new AttemptBudget(job,default)) {
+            for(int i=0;i<3;i++)integrated.Begin();
+            integrated.ReserveIntegration();
+            Check(!integrated.Begin().Finishing && !integrated.CanImprove,"reserve integrated correction");
+            integrated.ReserveIntegration();
+            Check(!integrated.CanImprove,"reserve cannot multiply across iterations");
+        }
         foreach(var bad in new[]{new Eye("refine",""),new Eye("unknown","ok")}) {
             try {NeedsChange(bad,false);throw new Exception("Accepted malformed assessment.");}
             catch(InvalidDataException) {}

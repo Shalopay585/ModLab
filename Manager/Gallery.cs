@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Windows.Media.Imaging;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -18,7 +20,26 @@ internal partial class Panel
     readonly string[] searches={"","","","","","",""};
     Guid? trashChoice;
     readonly Dictionary<Guid,ImageSource> covers=new();
-    ImageSource Landscape(Guid family,string label) {
+    ImageSource Landscape(Guid family,string label,Job revision=null) {
+        var job=revision??Lib.History.Where(j=>j.Family()==family && j.Stage=="Ready" && Lib.Cached(j.Id)).MaxBy(j=>j.Revision);
+        if(job!=null && File.Exists(Lib.Cover(job.Id))) {
+            if(covers.TryGetValue(job.Id,out var saved) && saved is BitmapImage) return saved;
+            try {
+                var path=Lib.Cover(job.Id);
+                if(new FileInfo(path).Length is >32 and <=6291456) {
+                    byte[] bytes=File.ReadAllBytes(path);
+                    if(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))==CardData(job.Id)?.coverHash) {
+                        using var stream=new MemoryStream(bytes);
+                        var imageData=new BitmapImage();
+                        imageData.BeginInit();imageData.CacheOption=BitmapCacheOption.OnLoad;
+                        imageData.StreamSource=stream;imageData.DecodePixelWidth=640;
+                        imageData.EndInit();imageData.Freeze();
+                        if(covers.Count>=128)covers.Clear();
+                        return covers[job.Id]=imageData;
+                    }
+                }
+            } catch(Exception) { /* Revert to the offline illustration. */ }
+        }
         if(covers.TryGetValue(family,out var prior)) return prior;
         int seed=family.ToByteArray()[1];
         var rng=new Random(family.GetHashCode());
@@ -139,11 +160,11 @@ internal partial class Panel
         if(covers.Count>=128) covers.Clear();
         return covers[family]=image;
     }
-    void Art(StackPanel target,Guid family,string title,double height,bool muted=false) {
-        var art=new Image {Source=Landscape(family,title),Stretch=Stretch.UniformToFill,
+    void Art(StackPanel target,Guid family,string title,double height,bool muted=false,Job revision=null) {
+        var art=new Image {Source=Landscape(family,title,revision),Stretch=Stretch.UniformToFill,
             HorizontalAlignment=HorizontalAlignment.Stretch,VerticalAlignment=VerticalAlignment.Stretch};
         var frame=new Grid{Height=height,Opacity=muted?.55:1,ClipToBounds=true,Background=ColorBrush("#141E2C"),
-            Margin=new Thickness(0,4,0,9),ToolTip="Symbolic cover   ·   "+title};
+            Margin=new Thickness(0,4,0,9),ToolTip="Mod cover   ·   "+title};
         frame.Children.Add(art);
         frame.SizeChanged+=(_,_)=>frame.Clip=new RectangleGeometry(new Rect(0,0,frame.ActualWidth,frame.ActualHeight),10,10);
         if(SystemParameters.ClientAreaAnimation) {

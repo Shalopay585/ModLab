@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ModLab;
@@ -47,7 +48,9 @@ internal sealed class Host : IDisposable
     public static bool Selected=>Saved && !File.Exists(Local);
     public static async Task Pair(string invitation)
     {
-        var link=await PeerLink.Pair(invitation);
+        await Trust(await PeerLink.Pair(invitation));
+    }
+    internal static async Task Trust(PeerLink link) {
 #if MODLAB_VERSIONED
         // Pin the signer via the invited TLS host. Never accept trust material from a mod package.
         using var client=link.Connect();
@@ -307,6 +310,19 @@ internal sealed class Host : IDisposable
                         throw new InvalidDataException("Unexpected revision.");
                     return package.Metadata();
                 },token);
+                if(meta.coverHash is {Length:64}) {
+                    try {
+                        using var optional=CancellationTokenSource.CreateLinkedTokenSource(token);
+                        optional.CancelAfter(TimeSpan.FromSeconds(5));
+                        using var art=await http.GetAsync(uri+"cover",HttpCompletionOption.ResponseHeadersRead,optional.Token);
+                        if(art.IsSuccessStatusCode && art.Content.Headers.ContentLength is >32 and <=6291456) {
+                            await art.Content.LoadIntoBufferAsync(6291456,optional.Token);
+                            var png=await art.Content.ReadAsByteArrayAsync(optional.Token);
+                            if(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png))==meta.coverHash)
+                                await File.WriteAllBytesAsync(Library.Cover(job.Id),png,optional.Token);
+                        }
+                    } catch(Exception) when(!token.IsCancellationRequested) { /* Optional art never blocks delivery. */ }
+                }
                 Report(new(size,size,"Saving offline"));
                 var staged=await Task.Run(()=>Library.Stage(package),token);
                 try {
@@ -386,7 +402,7 @@ internal sealed class Host : IDisposable
 #if MODLAB_DIRECT
         if(!Remote && !File.Exists(Private?OwnerPath:Path.Combine(AppContext.BaseDirectory,"..","private","owner.key"))) {
             Online=false;
-            Notice=Private?"Start your private server in Connection.":"Open Connection to start a private server or pair with an invite.";
+            Notice=Private?"Start your private server in Connection.":"Open Connection to start or find a private server.";
             return;
         }
 #endif
@@ -394,7 +410,7 @@ internal sealed class Host : IDisposable
         try {
             using var health=await http.GetAsync("health");
             Online=health.IsSuccessStatusCode && await health.Content.ReadAsStringAsync()==PeerLink.Healthy;
-            Notice=health.StatusCode==HttpStatusCode.Unauthorized ? "Pair again with a fresh invitation." : null;
+            Notice=health.StatusCode==HttpStatusCode.Unauthorized ? "Pair again in Connection." : null;
 #if MODLAB_VERSIONED
             VersionIssue=null;
             if(Online || (int)health.StatusCode==426 || (!Remote && health.StatusCode==HttpStatusCode.Forbidden)) {

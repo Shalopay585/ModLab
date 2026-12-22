@@ -36,7 +36,6 @@ foreach($part in 'host/fxr','shared/Microsoft.NETCore.App','shared/Microsoft.Asp
     }
 }
 foreach($file in 'dotnet.exe','LICENSE.txt','ThirdPartyNotices.txt'){Add-ServerFile "$runtime/$file" "runtime/$file"}
-foreach($file in 'Stage-ModelLibraries.ps1','Start-Server.ps1'){Add-ServerFile "$PSScriptRoot/$file" "Tools/$file"}
 Add-ServerFile "$PSScriptRoot/Start-Server.cmd" 'Start-Server.cmd'
 Add-ServerFile "$app/version.txt" 'Host/portable'
 # Bind every immutable server file to the matching client's embedded publisher.

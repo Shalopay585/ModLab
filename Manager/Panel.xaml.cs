@@ -32,7 +32,7 @@ internal partial class Panel : Window
     Library Lib=>host.Library;
     PromptEdit edit;
     int page;
-    long nextPoll,lastBeat,lastChart;
+    long nextPoll,lastBeat;
     int beat;
     bool busy,playing,closing,recover,confirm;
     string notice;
@@ -44,7 +44,7 @@ internal partial class Panel : Window
         using var test=new Host(false,Path.Combine(AppContext.BaseDirectory,"preview"));
         host=test;
         if(scenes) { page=5; Width=1920;Height=1080;Studio.Height=842; }
-        if(parallel) {
+        if(parallel || screen=="--preview-live") {
             page=6;
             var now=DateTimeOffset.UtcNow;
             Lib.History=new() {
@@ -53,6 +53,18 @@ internal partial class Panel : Window
                 new Job(Guid.NewGuid(),"Give me a fireball spell",now.AddSeconds(-90),"Ready",true,"gameplay")
             };
             Lib.Pending=new(){Lib.History[2].Id};
+            for(int i=0;i<2;i++) {
+                var duration=i==0?18000:73000;
+                Lib.History[i]=Lib.History[i] with {Timeline=[
+                    new(1,"Screener","","Check request",0,1200,"done"),
+                    new(2,"Art director","","Plan",1200,5300,"done"),
+                    new(3,"Gameplay author","","Implement controls",5300,duration-2000,"done"),
+                    new(4,"3D artist","Hook","Sculpt",5400),
+                    new(5,"3D artist","Cable","Model",5500,duration-4100,"done"),
+                    new(6,"UI author","","Design HUD",6200),
+                    new(7,"Camera","","Playtest",duration-2000)
+                ]};
+            }
         }
         if(screen=="--preview-narrow"){Width=Studio.Width=720;Height=Studio.Height=460;}
         if(screen=="--preview-review") inspecting=Lib.Review;
@@ -255,7 +267,7 @@ internal partial class Panel : Window
                     }
                 }
             }
-            desktop.Update(player?.Pid??0,playing,ShortStatus(),host.Running,host.InFlight?host.DownloadFraction:null);
+            desktop.Update(player?.Pid??0,playing,ShortStatus(),host.Running,host.InFlight?host.DownloadFraction:null,Lib.ActiveJobs().FirstOrDefault());
             if(!playing && !busy && host.InFlight)
                 foreach(var (id,paint) in transferBars) if(host.Progress(id) is {} update) paint(update);
             if(!playing && !busy && renderedTransfer!=host.TransferVersion) {
@@ -288,7 +300,6 @@ internal partial class Panel : Window
             if(busy) return;
             if(!playing) {
                 if(online!=host.Online || versionIssue!=host.VersionIssue || (page is 1 or 2 or 6 && before!=Snapshot())) Draw();
-                else if(tracking!=null && Lib.ActiveJobs().Any(j=>j.Id==tracking) && now-lastChart>=3000) Draw();
                 foreach(var item in Lib.ActiveJobs())
                     if(timers.TryGetValue(item.Id,out var time)) time.Text=Elapsed(item);
             }
@@ -333,6 +344,15 @@ internal partial class Panel : Window
             Padding=new Thickness(13,9,12,10),CornerRadius=new CornerRadius(11),Child=stack};
         parent.Children.Add(border);
         return stack;
+    }
+    ComboBox Picker(string[] values,string selected,Func<string,string> title,Action<string> change) {
+        var picker=new ComboBox {MinWidth=250,MaxWidth=370,MaxDropDownHeight=275,
+            ItemsSource=values.Select(title).ToArray(),SelectedIndex=Array.IndexOf(values,selected),
+            Margin=new Thickness(0,0,8,4),FontSize=14};
+        picker.SelectionChanged+=(_,_)=>{
+            if(picker.SelectedIndex>=0 && values[picker.SelectedIndex]!=selected) change(values[picker.SelectedIndex]);
+        };
+        return picker;
     }
     Button Small(string label,Func<Task> click,bool primary=false,bool enabled=true) {
         var result=Button(label,click,primary,enabled);
@@ -410,6 +430,7 @@ internal partial class Panel : Window
     Button Button(string text,Func<Task> clicked,bool primary=false,bool enabled=true)
     {
         var b=new Button {Content=text,IsEnabled=enabled};
+        AnimateButton(b);
         if(primary) { b.Background=Fade("#82F5CF","#5BCEEB",18); b.Foreground=ColorBrush("#0D3028"); }
         b.Click+=async (_,_)=>{ confirm=false; await Act(clicked); };
         return b;
@@ -463,15 +484,8 @@ internal partial class Panel : Window
         providers.Children.Add(Small("Refresh",()=>{_=host.Discover();return Task.CompletedTask;},false,host.Online && !host.LoadingModels));
         if(model==null)return;
         var choices=Line("Available");
-        var select=new ComboBox {Width=264,FontSize=14,Padding=new Thickness(8,5,8,5),MaxDropDownHeight=250,
-            ItemsSource=host.Engines.Where(e=>e.Provider==model.Provider).Select(e=>e.Model).ToArray(),SelectedItem=model.Model};
-        select.SelectionChanged+=(_,_)=>{
-            if(select.SelectedItem is string name && name!=Lib.Model) {
-                host.Choose(host.Engines.First(e=>e.Model==name && e.Provider==model.Provider));
-                Draw();
-            }
-        };
-        choices.Children.Add(select);
+        choices.Children.Add(Picker(host.Engines.Where(e=>e.Provider==model.Provider).Select(e=>e.Model).ToArray(),
+            model.Model,n=>n,name=>{host.Choose(host.Engines.First(e=>e.Model==name && e.Provider==model.Provider));Draw();}));
         var effort=Line("Effort");
         effort.ToolTip="Simple changes and targeted repairs can use less effort. See activity for each attempt.";
         foreach(var item in model.Efforts)
@@ -726,7 +740,7 @@ internal partial class Panel : Window
         else if(page==4) {
             section=Tile(Body,Mint);
             Text(host.Private?"Private library":host.Remote?"Paired host":"Local host   /   127.0.0.1",true);
-            Text(host.VersionIssue??(host.Online?"Connected. Installed mods also work offline.":host.Private?"Offline. Start your server to generate or update mods.":"Start your own server below or paste an invite from a friend."));
+            Text(host.VersionIssue??(host.Online?"Connected. Installed mods also work offline.":host.Private?"Offline. Start your server to generate or update mods.":"Start your own server or find one on the local network."));
             if(host.CanStart) Action("Start local server",()=>{ host.Start(); nextPoll=0; return Task.CompletedTask; },true);
 #if MODLAB_VERSIONED
             DrawPrivateServer();
@@ -739,7 +753,12 @@ internal partial class Panel : Window
             Text("Only pair with a trusted host. Pairing trusts its mod signing key for this profile. Switching closes current mods and opens a separate library.");
             if(host.Remote || host.Private) Action("Use local",()=>Switch(false));
             if(!host.Remote && Host.Saved) Action("Use saved",()=>Switch(true));
+            #if MODLAB_VERSIONED
+            if(changed && IsLoaded && !privateServer.Shared) _=ScanNetwork();
+            LocalHosts();
+#else
             Action("Paste invite",()=>Switch(true,true));
+#endif
 #if MODLAB_PRISM
             var creditBox=new Expander{Header="Rendering technology",Foreground=Sub,Margin=new Thickness(0,8,0,0)};
             Body.Children.Add(creditBox);
@@ -754,7 +773,7 @@ internal partial class Panel : Window
 #endif
         }
         UpdateStatus();
-        if(changed) Reveal(ContentArea);
+        if(changed) Reveal(ContentArea); else if(page is 0 or 4) Reveal(Body);
         if(searchFocused && searchInput!=null && searchInput.Tag is int currentPage && currentPage==page) {
             searchInput.Focus();searchInput.CaretIndex=Math.Min(caret,searchInput.Text.Length);
         }

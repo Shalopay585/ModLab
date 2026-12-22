@@ -5,6 +5,13 @@ using System.Text.Json;
 
 // Local author plus an optional, explicitly selected private interface.
 var root = AppContext.BaseDirectory;
+if(args is ["--prepare"] or ["--standalone"]) {
+    Portable.Prepare();
+    if(args[0]=="--prepare") return;
+    Console.Write("Press Enter for this PC or type the private LAN or VPN adapter name: ");
+    string network=Console.ReadLine()?.Trim()??"";
+    args=["--share",network.Length==0?"loopback-test":network];
+}
 var export=Path.Combine(root,"author","game");
 #if MODLAB_DIRECT
 if(args is ["--check-iteration"]) {Author.CheckIteration();return;}
@@ -148,7 +155,7 @@ async Task Prepare(Job job, CancellationTokenSource cancellation,Engine? engine)
         if (job.Kind=="gameplay") {
 #if MODLAB_DIRECT
             Job[] family=[];
-            if(job.Parent!=null) lock(gate)
+            if(job.Parent!=null || job.Resume!=null) lock(gate)
                 family=Jobs(job.Owner).Where(j=>(j.Series??j.Id)==job.Series && j.Complete && !j.Trashed).ToArray();
             await Author.Direct(job,stateDir,Progress,stop,family);
 #else
@@ -214,6 +221,12 @@ app.Use(async (context, next) => {
     } else {
         if(sharing==null || context.Connection.LocalPort!=Sharing.Port || req.Host.Host!=sharing.Address.ToString()) {
             context.Response.StatusCode=403;
+            return;
+        }
+        if(req.Path=="/local-pair" && HttpMethods.IsPost(req.Method) && context.Connection.RemoteIpAddress is {} client) {
+            var ticket=await sharing.Request(req.Headers["X-Pair-Nonce"].ToString(),client,managed,context.RequestAborted);
+            if(ticket==null) {context.Response.StatusCode=403;return;}
+            await context.Response.WriteAsync(ticket);
             return;
         }
         if(req.Path=="/pair" && HttpMethods.IsPost(req.Method)) {
@@ -382,6 +395,7 @@ app.MapGet("/jobs/{id:guid}/{part}", (Guid id, string part,HttpContext ctx) => {
 #if MODLAB_DIRECT
                 "proof" => Results.Text(File.ReadAllText(Path.Combine(dir,"proof.txt"))),
 #endif
+                "cover" when File.Exists(Path.Combine(dir,"cover.png")) => Results.Bytes(File.ReadAllBytes(Path.Combine(dir,"cover.png")),"image/png"),
                 "manifest" => Results.Bytes(File.ReadAllBytes(Path.Combine(dir,"manifest.json")),"application/json"),
                 "logic" => Results.Stream(new FileStream(Path.Combine(dir,"gameplay.logic"),FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,131072,FileOptions.Asynchronous|FileOptions.SequentialScan),"application/octet-stream"),
                 _ => Results.NotFound()
@@ -404,6 +418,7 @@ if (parent != null) {
         }
     });
 }
+if(sharing!=null) app.Lifetime.ApplicationStarted.Register(()=>{_=sharing.Advertise(app.Lifetime.ApplicationStopping);});
 if(managed) {
     // The manager owns the only control pipe. No HTTP route accepts provider credentials.
     void Reply(string text)=>Console.WriteLine("MODLAB "+text);
@@ -422,6 +437,7 @@ if(managed) {
                 while(Console.ReadLine() is string line) {
                     if(line=="stop") break;
                     if(line=="refresh"){Providers.Refresh();KeyStatus();}
+                    if(line.Split(' ') is ["allow" or "deny",var code]) sharing?.Decide(code,line.StartsWith("allow "));
                     if(line=="invite" && sharing!=null){sharing.Invite();Reply("invite");}
                     if(line=="devices" && sharing!=null)Reply("devices "+sharing.Devices());
                     if(line.StartsWith("revoke ") && sharing!=null && Guid.TryParseExact(line[7..],"N",out _)) {
@@ -450,9 +466,8 @@ else if(sharing!=null) {
     app.Lifetime.ApplicationStarted.Register(()=>{
         Console.WriteLine($"ModLab shared host online at {sharing.Address} TCP {Sharing.Port}.");
         Console.WriteLine("Design ends after three iterations or 30 minutes. Only critical fixes and checks follow.");
-        Console.WriteLine("Keep this window open. Commands: invite, list, revoke DEVICE_ID, stop");
+        Console.WriteLine("Keep this window open. Commands: allow CODE, list, revoke DEVICE_ID, stop");
         sharing.Show();
-        sharing.Invite();
         _=Task.Run(async ()=>{
             while(!app.Lifetime.ApplicationStopping.IsCancellationRequested) {
                 await Task.Delay(5000);
@@ -462,6 +477,7 @@ else if(sharing!=null) {
         _=Task.Run(()=>{
             while(Console.ReadLine() is string command) {
                 command=command.Trim();
+                if(command.StartsWith("allow ")) sharing.Decide(command[6..],true);
                 if(command=="invite") sharing.Invite();
                 if(command=="list") sharing.Show();
                 if(command.StartsWith("revoke ",StringComparison.Ordinal)) sharing.Revoke(command[7..].Trim());

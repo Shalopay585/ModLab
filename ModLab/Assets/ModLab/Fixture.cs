@@ -34,11 +34,12 @@ namespace ModLab
     [Serializable]
     internal sealed class Manifest
     {
-        public string id, address, platform, bundleHash, logicHash;
+        public string id, address, platform, bundleHash, logicHash, coverHash;
         public string title, summary, series, parent, game, implementation, changes;
         // These earlier signed Direct ABIs retain this build's binary contracts.
         public bool CompatibleWith(string version)=>game==version || (Direct &&
-            (game=="A5DB5D52FB2863C388B09D72555C86C9ABBB39DB232808FDBBFA7E81A76D6292" ||
+            (game=="16FF7AAED0E94EAB8EEF1E5A9F41877CD4D368B3A0F0B40BB9C8D27B4B3C6173" ||
+             game=="A5DB5D52FB2863C388B09D72555C86C9ABBB39DB232808FDBBFA7E81A76D6292" ||
              game=="449EEE8905AA4EE23AB77D9FBEFCA54A2E2935BF3CEEAC319C36CAF519B62C95" ||
              game=="64E3C5CF8846475682370FD75B62F8450BE9D4F9451CB18782179B853FFACEFA" ||
              game=="C667483A9022A9784948EF567E1EEDC872F5E8627376653934D64A7CD5A415B4" ||
