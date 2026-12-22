@@ -9,7 +9,11 @@ try {
     $unity="C:/Program Files/Unity/Hub/Editor/$version/Editor/Data"
     & ./Tools/Build-Guards.ps1 -HostDir $hostDir -Studio:$Studio -Prism:$Prism
     $worker="$hostDir/compiler"
-    dotnet publish Compiler -c Release --no-self-contained -o $worker "-p:UnityData=$unity" -p:NuGetAudit=false -p:DebugType=None --nologo
+    # Never reuse a developer build with embedded local PDB paths. Keep numbered
+    # release intermediates in disposable staging, outside the signed worker.
+    $compilerOptions=@()
+    if($Release){$compilerOptions+="-p:IntermediateOutputPath=$out/GPU/CompilerObj/"}
+    dotnet publish Compiler -c Release --no-self-contained -o $worker "-p:UnityData=$unity" -p:NuGetAudit=false -p:DebugType=None @compilerOptions --nologo
     if($LASTEXITCODE){throw 'Compiler failed'}
     if($Aurora) {
         Copy-Item "$out/GPU/RTXPT_Intro.hlsli","$out/GPU/NVIDIA-*-LICENSE.txt" -Destination $worker -Force

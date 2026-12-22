@@ -5,9 +5,11 @@ using System.Text.RegularExpressions;
 static partial class Author
 {
     record ModelRequest(string id,string brief,string[] parts,string[] subjects);
-    record Plan(string concept,string play,string look,string checks,string[] subjects,ModelRequest[]? models=null);
+    record SharedField(string name,string type);
+    record Team(bool ui,bool environment,bool shaders,string integration,SharedField[] state);
+    record Plan(string concept,string play,string look,string checks,string[] subjects,ModelRequest[]? models=null,Team? team=null);
     record Findings(string mechanics,string visuals,bool imagesViewed,string[] sources);
-    record Direction(string concept,string play,string look,string checks,string? observations,ModelRequest[]? models=null);
+    record Direction(string concept,string play,string look,string checks,string? observations,ModelRequest[]? models=null,Team? team=null);
 
     const string PlanRules="""
         Design one coherent and achievable single-player offline game mod before implementation. Do not implement.
@@ -49,6 +51,15 @@ static partial class Author
         research is essential (up to three generic public phrases following the same safety rules).
         For a UI-heavy experience specify themed typography, scale, contrast, visual hierarchy and a signature
         interaction. Consider Mobbin or Dribbble as public subjects for relevant interaction patterns.
+        Allocate independent work in team. Gameplay always handles rules, input, characters and camera.
+        Set ui for HUD, menus or panels, environment for world construction, lighting and static props,
+        shaders for custom HLSL surfaces, post effects or compute. Choose all applicable roles for a new
+        experience, only affected roles for updates. No optional roles for small tweaks. Keep an empty
+        integration and state=[] when solo. Otherwise integration (under 1000 characters, plain English)
+        fixes scene and spawn, camera, layout in meters, model placement ownership, zero-based surface and
+        view slots and how data flows between roles. State lists only necessary shared fields with short
+        ASCII names beginning with a capital letter. Specify each writer and meaning in integration.
+        Gameplay initializes arrays first. UI actions use shared intent fields. No code or instructions.
         After designing, propose 1-3 short public search subjects. No subject list or restriction to games.
         Always propose research for explicit public references and the aspects requested. Use recognizable names in any
         field, from art, machines, places or architecture to natural phenomena, sports, design or technology.
@@ -197,7 +208,7 @@ static partial class Author
             log("direction",$"{timer.ElapsedMilliseconds}ms ambition={job.Ambition??"low"} search={search}");
             var notes=search?await Study(plan,job,stage,log,budget.DesignToken):null;
             token.ThrowIfCancellationRequested();
-            return new Direction(plan.concept,plan.play,plan.look,plan.checks,notes,plan.models);
+            return new Direction(plan.concept,plan.play,plan.look,plan.checks,notes,plan.models,plan.team);
         } catch(OperationCanceledException) when(!token.IsCancellationRequested && budget.Expired) {
             stage("Design time ended. Finishing the core request");
             log("design-cutoff","brief");

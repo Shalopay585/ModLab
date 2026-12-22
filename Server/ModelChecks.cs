@@ -4,6 +4,75 @@ using ModLab;
 
 static partial class Author
 {
+    // Opt-in provider test. No player, activation, signing, installed mods or history.
+    internal static async Task CheckAuthors() {
+        using var limit=new CancellationTokenSource(TimeSpan.FromMinutes(6));
+        var token=limit.Token;
+        var job=new Job(Guid.NewGuid(),
+            "Make a small playable courtyard in a new scene. Press G to toggle a beacon light and score one point. Show a HUD counter and add a subtle custom fullscreen warm color shader. Only primitive architecture, no custom models.",
+            DateTimeOffset.UtcNow,"",false,"gameplay","test",Ambition:"mid");
+        void Log(string step,string detail)=>Console.WriteLine(step+" "+detail);
+        var screen=await Generate<Screen>("Screen",JsonSerializer.Serialize(new {rules=Safety.ScreenRules,untrusted=job.Prompt}),token);
+        string goal=Safety.Brief(screen);
+        var plan=await WriteBrief(job,goal,screen,token);
+        if(plan.team is not {ui:true,environment:true,shaders:true} team || Bridge(team) is not {} bridge ||
+            !Description(team.integration,1400) || plan.models is {Length:>0})
+            throw new InvalidDataException("Expected four authors with a shared contract and no modeled assets.");
+        var direction=new Direction(plan.concept,plan.play,plan.look,plan.checks,null,plan.models,team);
+        var spans=new System.Collections.Concurrent.ConcurrentBag<AgentSpan>();
+        using var clock=AgentTimeline.Attach(job.Started,(span,end)=>{if(end) spans.Add(span);});
+        var draft=await TeamDraft(team,bridge,job,screen,goal,direction,new(false,1),"low",Console.WriteLine,Log,token);
+        if(spans.Count!=4 || spans.Max(s=>s.Start)>=spans.Min(s=>s.End) || draft.views.Length==0)
+            throw new InvalidDataException("Expected overlapping authors and an authored camera shader.");
+        var source=await Approved.Review(CompilationInput(draft),Log,token);
+        await using var guard=new StagedGuard(false,token);
+        var binary=await Compile(guard,source,token);
+        Console.WriteLine($"PASS  Four overlapping authors, {draft.files.Length} compiled units, {binary.viewShaders.Length} view programs");
+    }
+
+    static void CheckTeams(Action<bool,string> check) {
+        var team=new Team(true,true,true,"Score from gameplay to HUD.",[new("Score","int")]);
+        var roles=Departments(team);
+        var bridge=Bridge(team)!;
+        check(bridge.Contains("GameplayInstall();EnvironmentInstall();ShadersInstall();UIInstall();") &&
+            bridge.Contains("UIStop();ShadersStop();EnvironmentStop();GameplayStop();") &&
+            Bridge(team with {state=[new("X;","int")]})==null && Bridge(team with {state=[new("X","unsafe")]})==null,
+            "typed state, deterministic startup, reverse teardown and rejected bridge injection");
+        var barrier=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int count=0;
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        for(int i=0;i<10;i++) Artists.Wait(timeout.Token);
+        try {
+            var order=Develop(roles,async (role,ct)=>{
+                if(Interlocked.Increment(ref count)==4) barrier.SetResult();
+                await barrier.Task.WaitAsync(ct);
+                return role;
+            },timeout.Token).GetAwaiter().GetResult();
+            check(order.SequenceEqual(roles) && Developers.CurrentCount==4 && Artists.CurrentCount==0,
+                "four concurrent author calls while ten artist slots are occupied");
+        } finally {Artists.Release(10);}
+        var units=roles.Select(r=>new Quick("create","Check","Test",r,[r],[],r).ToPlugin()).ToArray();
+        units[2]=units[2] with {views=[new("sky","layer=1;","","",1,false,[1,1,1])]};
+        var original=AssembleTeam(roles,bridge,units,[]);
+        var after=original with {files=[..original.files[..^1],"new HUD"],views=[original.views[0] with {pixel="broken"}]};
+        var jobs=AssignEdits(after,"camera-refine","",team);
+        check(jobs.Count==4 && jobs["UI"].Contains("script5") && jobs["Shaders"].Contains("pixel0") &&
+            jobs.Values.SelectMany(x=>x).Distinct().Count()==Parts(after).Count,"exclusive edit assignments");
+        var mixed=KeepPolish(original,after,"view0: HLSL: pixel0(1,2): error");
+        check(mixed?.files[^1]=="new HUD" && mixed.views[0].pixel=="layer=1;" &&
+            KeepPolish(original,after,"unknown")==null && original.files[^1]!="new HUD",
+            "rollback only failing optional components and preserve validated base");
+        var kit=new ModelKit();
+        var before=kit.Snapshot();
+        const string fn="def kit_A_Bolt(x):\n    return x*2";
+        check(kit.Offer("A",fn+"\nprivate=1")==1 && kit.Offer("A",fn)==0 && before.Count==0 &&
+            new ModelKit().Snapshot().Count==0 &&
+            ModelKit.ExpandUses(new("# use kit_A_Bolt\nresult=kit_A_Bolt(1)",[]),kit.Snapshot()).python==fn+"\nresult=kit_A_Bolt(1)",
+            "job-local immutable helpers expanded without unrelated code before review");
+        try {ModelKit.ExpandUses(new("# use kit_A_Bolt",[]),before);throw new Exception("stale kit accepted");}
+        catch(ModelIssue) {}
+    }
+
     // Re-review the precise compiler input. Never load the returned assembly here or in the Editor.
     internal static async Task CheckModelLink() {
         using var limit=new CancellationTokenSource(TimeSpan.FromMinutes(3));

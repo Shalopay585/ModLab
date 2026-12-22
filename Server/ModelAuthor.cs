@@ -8,6 +8,43 @@ static partial class Author
 {
     record ChangeText(string before,string after);
     record ModelEdit(ChangeText[] edits,string[] focus);
+    // Snapshot names before each provider call. Never look up a newer body when its answer arrives.
+    // A kit is data, never an import path or an approval. Consumers keep the expanded source.
+    sealed class ModelKit {
+        readonly Dictionary<string,string> bodies=new(StringComparer.Ordinal);
+        public Dictionary<string,string> Snapshot() {lock(bodies) return new(bodies);}
+        public int Offer(string id,string source) {
+            var lines=source.Replace("\r\n","\n").Split('\n');
+            int added=0;
+            for(int i=0;i<lines.Length && added<3;i++) {
+                string line=lines[i];
+                if(!line.StartsWith("def kit_"+id+"_",StringComparison.Ordinal) || line.Length>240) continue;
+                var m=Regex.Match(line,@"^def (kit_\w+)\([^\r\n]*\): *$");
+                if(!m.Success) continue;
+                int j=i+1;
+                while(j<lines.Length && (lines[j].Length==0 || char.IsWhiteSpace(lines[j][0]))) j++;
+                var body=string.Join("\n",lines,i,j-i).TrimEnd();
+                if(body.Length>6000 || body.Length<=line.Length) continue;
+                lock(bodies) if(bodies.Count<30 && bodies.TryAdd(m.Groups[1].Value,body)) added++;
+                i=j-1;
+            }
+            return added;
+        }
+        public static ModelRecipe ExpandUses(ModelRecipe recipe,Dictionary<string,string> available) {
+            if(recipe.python==null || !recipe.python.Contains("# use kit_",StringComparison.Ordinal)) return recipe;
+            var used=new HashSet<string>();
+            int length=recipe.python.Length;
+            var source=Regex.Replace(recipe.python,@"(?m)^# use (kit_\w+)[ \t]*\r?$",m=>{
+                string key=m.Groups[1].Value;
+                if(!available.TryGetValue(key,out var definition) || !used.Add(key) ||
+                    (length+=definition.Length)>180000)
+                    throw new ModelIssue("Use each available kit definition once. Check name and total script size.");
+                return definition;
+            });
+            return recipe with {python=source};
+        }
+    }
+
     record PendingModel(ModelRecipe prior,string feedback);
     static (ModelRecipe recipe,string error) MergeModel(ModelRecipe prior,ModelEdit edit) {
         string source=prior.python;
@@ -25,27 +62,29 @@ static partial class Author
         return (new(source,edit.focus),misses.Count==0?"":"Stale or ambiguous edits: "+string.Join(",",misses));
     }
 
-    static async Task<ModelRecipe> AuthorRecipe(string dir,ModelRequest request,Job job,ModelRecipe? prior,
+    static async Task<ModelRecipe> AuthorRecipe(ModelKit kit,string dir,ModelRequest request,Job job,ModelRecipe? prior,
         string? observations,string? shared,string feedback,int pixels,string[]? frames,Action<string,string> log,CancellationToken token) {
-        string Input(string mode)=>JsonSerializer.Serialize(new {
-            rules=Read("Model.md"),mode,request.id,request.brief,request.parts,observations,shared,prior,feedback,pixels,timing=Timing(job)
-        });
         await Artists.WaitAsync(token);
         try {
+            var available=kit.Snapshot();
+            string Input(string mode)=>JsonSerializer.Serialize(new {
+                rules=Read("Model.md"),mode,request.id,request.brief,request.parts,observations,shared,prior,feedback,pixels,timing=Timing(job),
+                helpers=available.Values.Select(body=>body.Split('\n')[0])
+            });
             if(prior!=null && !feedback.StartsWith("Recover:",StringComparison.Ordinal)) {
                 ModelEdit edit;
                 try {edit=await Generate<ModelEdit>("ModelEdit",Input("edit"),token,job.Effort,job.Fast,frames);}
                 catch(JsonException) {edit=new([],prior.focus);}
                 var (merged,error)=MergeModel(prior,edit);
                 File.WriteAllText(Path.Combine(dir,"edits.json"),JsonSerializer.Serialize(new {prior,edit,error}));
-                if(error=="") {log("model-edited",edit.edits.Length.ToString());return merged;}
+                if(error=="") {log("model-edited",edit.edits.Length.ToString());return ModelKit.ExpandUses(merged,available);}
                 // Never run an incomplete merge. Keep successful hunks as a draft for recovery only.
                 log("model-edit-miss",error);
                 prior=merged;
                 feedback+=" "+error+". Keep valid changes and return a complete corrected script.";
                 File.WriteAllText(Path.Combine(dir,"pending.json"),JsonSerializer.Serialize(new PendingModel(prior,"Recover: "+feedback)));
             }
-            return await Generate<ModelRecipe>("Model",Input("full"),token,job.Effort,job.Fast,frames);
+            return ModelKit.ExpandUses(await Generate<ModelRecipe>("Model",Input("full"),token,job.Effort,job.Fast,frames),available);
         } finally {Artists.Release();}
     }
 
@@ -170,7 +209,7 @@ static partial class Author
         return frames;
     }
 
-    static async Task<ModelResult> Sculpt(ModelRequest request,string key,string home,Job job,
+    static async Task<ModelResult> Sculpt(ModelKit library,ModelRequest request,string key,string home,Job job,
         string? observations,string? shared,ModelRecipe? prior,Action<string> stage,Action<string,string> log,CancellationToken token,string feedback="") {
         var timer=Stopwatch.StartNew();
         int pixels=job.Ambition switch {"high"=>1024,"mid"=>512,_=>256};
@@ -185,7 +224,9 @@ static partial class Author
             string dir=Directory.CreateDirectory(Path.Combine(home,Guid.NewGuid().ToString("N"))).FullName;
             File.WriteAllText(Path.Combine(dir,"request.json"),JsonSerializer.Serialize(request));
             stage($"Modeling prop  ·  pass {pass} of {passes}");
-            var recipe=await AuthorRecipe(dir,request,job,prior,observations,shared,feedback,pixels,frames,log,token);
+            ModelRecipe recipe;
+            try {recipe=await AuthorRecipe(library,dir,request,job,prior,observations,shared,feedback,pixels,frames,log,token);}
+            catch(ModelIssue error) when(pass<passes) {feedback=error.Message;continue;}
             string json=JsonSerializer.Serialize(recipe);
             File.WriteAllText(Path.Combine(dir,"recipe.json"),json);
             try {
@@ -196,6 +237,9 @@ static partial class Author
                 log("model-approved",Hash(json));
                 stage("Running Blender Python in isolation");
                 string digest=await BuildAsset(dir,json,pixels,token);
+                int offered=library.Offer(request.id,recipe.python);
+                log("model-tools",$"{recipe.python.Length} chars, {offered} new helpers, "+
+                    $"{Regex.Matches(recipe.python,@"\b(?:Forge|F)\.\w+\s*\(").Count} Forge call sites");
                 foreach(string phase in new[]{"shape","material"}) {
                     stage(phase=="shape"?"Inspecting Blender profiles and details":"Checking Blender materials and final lighting");
                     await RunStudio(dir,phase,recipe.focus,request.parts,digest,token);
@@ -253,8 +297,9 @@ static partial class Author
     }
 
     static async Task<ModelResult[]> Models(ModelRequest[] requests,Job job,string work,string? previous,string? resume,
-        string? observations,bool frozen,Action<string> stage,Action<string,string> log,CancellationToken token,string? shared=null,RevisionArchive? archive=null) {
+        string? observations,bool frozen,Action<string> stage,Action<string,string> log,CancellationToken token,string? shared=null,RevisionArchive? archive=null,ModelKit? library=null) {
         ValidateRequests(requests);
+        library??=new ModelKit();
         if(requests.Length==0) return [];
         using var cancel=CancellationTokenSource.CreateLinkedTokenSource(token);
         var gate=new object();
@@ -307,7 +352,7 @@ static partial class Author
                 if(frozen) throw new ModelIssue("Design time ended. Only completed models may be reused.");
                 var kit=JsonSerializer.Serialize(new {style=shared,siblings=requests.Where(r=>r!=request)
                     .Select(r=>new {r.id,r.brief,r.parts})});
-                var result=await Sculpt(request,key,root,job,observations,kit,recover?.prior??prior,Status,Record,ct,recover?.feedback??"");
+                var result=await Sculpt(library,request,key,root,job,observations,kit,recover?.prior??prior,Status,Record,ct,recover?.feedback??"");
                 Record("model-ready",result.Data.Length.ToString());
                 return result;
             } catch(ModelIssue) {throw;}

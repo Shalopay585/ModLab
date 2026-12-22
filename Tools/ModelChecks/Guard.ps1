@@ -67,6 +67,18 @@ b=Forge.pedestal('Twin')
 assert [v.co[:] for v in a.data.vertices]==[v.co[:] for v in b.data.vertices]
 b.location.x=.08
 b.data.materials[0]=Forge.finish('wood')
+metal=Forge.weathered("Patina",(.08,.12,.11),(.43,.18,.07))
+plate=Forge.panel("Panel",(.18,.02,.12),(.25,0,.07),metal,.004)
+assert len(plate.data.vertices)==8
+twin=Forge.variant("Copy",plate,(.25,.08,.07))
+assert len(twin.data.vertices)>8
+Forge.window("Frame",(.15,.01,.1),(.25,-.015,.07),metal,.007)
+Forge.truss("Truss",.16,.04,6,.005,(.25,0,.14),metal)
+Forge.fasteners("Rivets",[(.18,-.02,.12),(.31,-.02,.12)],.004,metal)
+Forge.fasteners("Bolts",[(.18,-.02,.02),(.31,-.02,.02)],.004,metal,bolts=True)
+Forge.pipe("Pipe",(.12,0,.01),(.12,0,.1),.008,metal)
+Forge.cable("Cable",[(.12,0,.1),(.12,0,.15),(.17,0,.12)],.003,metal)
+Forge.lathe("Turned",[(0,0),(.013,0),(.01,.02),(0,.02)],(.12,0,0),metal)
 '@
 $sample=Invoke-ArtistProbe $assembly 0
 if([Text.Encoding]::ASCII.GetString($sample,0,4) -cne 'MDL1'){throw 'Library integration failed'}

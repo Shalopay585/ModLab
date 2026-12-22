@@ -15,7 +15,7 @@ internal partial class Panel
     int Columns=>Studio.Width>=1580?4:Studio.Width>=1240?3:Studio.Width>=900?2:1;
     bool list,allAttempts,sortTitle;
     int outcome,period,installedFilter;
-    readonly string[] searches={"","","","","",""};
+    readonly string[] searches={"","","","","","",""};
     Guid? trashChoice;
     readonly Dictionary<Guid,ImageSource> covers=new();
     ImageSource Landscape(Guid family,string label) {
@@ -196,7 +196,7 @@ internal partial class Panel
         line.Children.Add(Small("Search",()=>{Apply();return Task.CompletedTask;}));
         if(input.Text.Length!=0) line.Children.Add(Small("Clear",()=>{searches[page]="";return Task.CompletedTask;}));
         if(page==1) {
-            if(!SideReview) line.Children.Add(Small(list?"Grid":"List",()=>{list=!list;return Task.CompletedTask;}));
+            line.Children.Add(Small(list?"Grid":"List",()=>{list=!list;return Task.CompletedTask;}));
             line.Children.Add(Small(sortTitle?"A – Z":"Recent",()=>{sortTitle=!sortTitle;return Task.CompletedTask;}));
         }
         if(page==2 && filter==null) line.Children.Add(Small(allAttempts?"By mod":"All attempts",()=>{allAttempts=!allAttempts;return Task.CompletedTask;}));

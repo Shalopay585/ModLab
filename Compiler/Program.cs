@@ -28,14 +28,23 @@ try {
     var rootInput=document.RootElement;
     bool artJob=rootInput.ValueKind==JsonValueKind.Object;
     var files=(artJob?rootInput.GetProperty("files"):rootInput).Deserialize<string[]>();
+    // Collect independent failures in one isolated pass, without exposing partial output.
+    var failures=new List<string>();
+    byte[] Shader(string slot,Func<byte[]> compile) {
+        try {return compile();}
+        catch(InvalidDataException error) {
+            failures.Add(slot+": "+error.Message[..Math.Min(320,error.Message.Length)]);
+            return [];
+        }
+    }
     var shaders=artJob ? rootInput.GetProperty("art").EnumerateArray()
-        .Select((m,i)=>PixelCompiler.Compile(m.GetProperty("shader").GetString(),i)).ToArray() : Array.Empty<byte[]>();
+        .Select((m,i)=>Shader($"shader{i}",()=>PixelCompiler.Compile(m.GetProperty("shader").GetString(),i))).ToArray() : Array.Empty<byte[]>();
     var viewShaders=artJob && rootInput.TryGetProperty("views",out var views)
-        ? views.EnumerateArray().Select((view,i)=>PixelCompiler.View(view.GetProperty("pixel").GetString(),
+        ? views.EnumerateArray().Select((view,i)=>Shader($"view{i}",()=>PixelCompiler.View(view.GetProperty("pixel").GetString(),
             view.GetProperty("medium").GetString(),view.GetProperty("field").GetString(),view.GetProperty("trace").GetBoolean(),
             view.GetProperty("size").Deserialize<int[]>(),view.TryGetProperty("phases",out var phases)?phases.GetInt32():1,
             view.TryGetProperty("bounces",out var bounces)?bounces.GetInt32():0,
-            view.TryGetProperty("extended",out var extended) && extended.GetBoolean(),i)).ToArray() : Array.Empty<byte[]>();
+            view.TryGetProperty("extended",out var extended) && extended.GetBoolean(),i))).ToArray() : Array.Empty<byte[]>();
     if(shaders.Concat(viewShaders).Sum(blob=>(long)blob.Length)>10*1024*1024)
         throw new InvalidDataException("Combined shader programs exceed compiler output memory.");
     var trees=files.Select((s,i)=>CSharpSyntaxTree.ParseText(s,new CSharpParseOptions(LanguageVersion.CSharp9),$"Script{i+1}.cs")).ToArray();
@@ -50,9 +59,9 @@ try {
     var compilation=CSharpCompilation.Create("Mod_"+digest,trees,refs,options);
     using var buffer=new MemoryStream();
     var result=compilation.Emit(buffer);
-    if(!result.Success) {
+    if(!result.Success || failures.Count!=0) {
         var errors=result.Diagnostics.Where(d=>d.Severity==DiagnosticSeverity.Error).Take(9).Select(d=>d.ToString());
-        throw new InvalidDataException(string.Join("\n",errors));
+        throw new InvalidDataException(string.Join("\n",failures.Take(4).Concat(errors)));
     }
     if(buffer.Length>147456) throw new InvalidDataException(
         $"Compiled assembly is {buffer.Length} bytes, {buffer.Length-147456} over the 144 KiB limit. "+

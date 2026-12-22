@@ -22,6 +22,10 @@ The [worker guide](ModAI/Worker.md) covers every job. [Direct](ModAI/Direct.md) 
 
 The [model guide](ModAI/Model.md) and [Blender helpers](ModAI/Forge.py) describe the shared techniques available to artists. [Library staging](Tools/Stage-ModelLibraries.ps1) fetches pinned dependencies. A new modeling feature needs matching review, validation, Unity import, delivery limits and editable recovery data. For UI work, follow the themed interaction and visual direction guidance in the Direct guide. Keep gameplay instructions separate from implementation details in review.
 
+[TeamAuthor](Server/TeamAuthor.cs) assembles partial ModEntry classes against a typed plan. Four independent developer slots are separate from ten artist slots. [Forge](ModAI/Forge.py) supplies tested construction tools. Shared functions remain local to one job and expand into the reviewed recipe. [Activity](Manager/Activity.cs) renders live and saved timelines from the same recorded intervals.
+
+Run the staged host with `--check-iteration` for local scheduling, merge and rollback checks. The optional `--check-authors` uses live Codex quota to exercise a small team creation through independent review and isolated compilation without running the game.
+
 A screened request can start modeling while gameplay is being authored. Jobs have independent budgets and cancellation. Preserve the owner’s selected revision when updating. Save the source, model recipes, notes and validation results in the mod’s private workspace. Never commit them to this repository.
 
 ## Build, check and release
@@ -31,7 +35,7 @@ A screened request can start modeling while gameplay is being authored. Jobs hav
 3. With the local server stopped, check the actual server archive using the matching release’s harness. For example, in PowerShell run the following from the root.
 
    ```powershell
-   $version = '0.5.0'
+   $version = '0.6.0'
    & "./artifacts/App-$version/Checks/DirectChecks.exe" --check-private "./artifacts/Delivery/ModLab-Server-$version-Win64.zip"
    ```
 

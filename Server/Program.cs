@@ -8,6 +8,7 @@ var root = AppContext.BaseDirectory;
 var export=Path.Combine(root,"author","game");
 #if MODLAB_DIRECT
 if(args is ["--check-iteration"]) {Author.CheckIteration();return;}
+if(args is ["--check-authors"]) {await Author.CheckAuthors();return;}
 if(args is ["--check-models"]) {await Author.CheckModels();return;}
 if(args is ["--check-model-link"]) {await Author.CheckModelLink();return;}
 if(args is ["--check-ambition"]) {await Author.CheckAmbition();return;}

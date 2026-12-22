@@ -15,9 +15,9 @@ namespace ModLab;
 internal partial class Panel : Window
 {
     readonly DispatcherTimer timer=new() {Interval=TimeSpan.FromMilliseconds(25)};
-    readonly string[] pages={"Create","Installed Mods","History","Trash","Connection","Scenes"};
+    readonly string[] pages={"Create","Installed Mods","History","Trash","Connection","Scenes","Generations"};
     readonly TextBlock composerLabel=new();
-    readonly Button[] nav=new Button[6];
+    readonly Button[] nav=new Button[7];
     Package reviewedCopy;
     Manifest reviewedMeta;
     readonly TextBox prompt=new() {
@@ -45,6 +45,7 @@ internal partial class Panel : Window
         host=test;
         if(scenes) { page=5; Width=1920;Height=1080;Studio.Height=842; }
         if(parallel) {
+            page=6;
             var now=DateTimeOffset.UtcNow;
             Lib.History=new() {
                 new Job(Guid.NewGuid(),"Build a magnetic rail between the rooftops",now.AddSeconds(-18),"Laying out rails and sparks",false,"gameplay"),
@@ -56,11 +57,11 @@ internal partial class Panel : Window
         if(screen=="--preview-narrow"){Width=Studio.Width=720;Height=Studio.Height=460;}
         if(screen=="--preview-review") inspecting=Lib.Review;
         if(screen=="--preview-inspector") {page=previousPage=1;inspecting=Lib.Review;}
-        if(screen=="--preview-live") tracking=Lib.History.FirstOrDefault()?.Id;
+        if(screen=="--preview-live") {page=6;tracking=Lib.History.FirstOrDefault()?.Id;}
         if(screen=="--preview-library") page=1;
         if(screen=="--preview-history") page=2;
         if(screen=="--preview-connection") page=4;
-        if(screen=="--preview-queue") queueOpen=true;
+        if(screen=="--preview-queue") {page=6;generationTab=1;}
         notice="Press Esc to play. Your game pauses whenever this window opens.";
         Draw();
         State.Text="GAME PAUSED";
@@ -88,19 +89,17 @@ internal partial class Panel : Window
         CanvasArea.SizeChanged+=(_,_)=>{
             bool compact=narrow;
             int priorColumns=Columns;
-            bool hadSide=SideReview;
             Studio.Height=Math.Clamp(Math.Floor(CanvasArea.ActualHeight),420,1480);
             Studio.Width=Math.Clamp(Math.Floor(CanvasArea.ActualWidth),690,1850);
             Rail.Width=new GridLength(narrow?65:166);
-            Requests.Width=SideReview?420:narrow?Studio.Width-104:Studio.Width>=1180?354:300;
             prompt.Height=Studio.Height<540?76:Math.Clamp(Math.Floor(Studio.Height*.28),105,355);
-            if(host!=null && (hadSide!=SideReview || compact!=narrow || Columns!=priorColumns)) Draw();
+            if(host!=null && (compact!=narrow || Columns!=priorColumns)) Draw();
         };
         Width=Math.Min(Width,SystemParameters.WorkArea.Width);
         Height=Math.Min(Height,SystemParameters.WorkArea.Height);
-        foreach(string name in new[]{pages[0],pages[1],pages[5],pages[2],pages[3],pages[4]}) {
-            var button=Button(name,()=>{page=Array.IndexOf(pages,name); tracking=inspecting=null;queueOpen=false;filter=null;trashChoice=null; Scroll.ScrollToTop(); confirm=false; notice=null; Draw();return Task.CompletedTask;});
-            string[] icons={"\uE710","\uE8B7","\uE81C","\uE74D","\uE968","\uE909"};
+        foreach(string name in new[]{pages[0],pages[6],pages[1],pages[5],pages[2],pages[3],pages[4]}) {
+            var button=Button(name,()=>{page=Array.IndexOf(pages,name); tracking=inspecting=null;filter=null;trashChoice=null; Scroll.ScrollToTop(); confirm=false; notice=null; Draw();return Task.CompletedTask;});
+            string[] icons={"\uE710","\uE8B7","\uE81C","\uE74D","\uE968","\uE909","\uE9D9"};
             var row=new StackPanel {Orientation=Orientation.Horizontal};
             row.Children.Add(new TextBlock {FontFamily=new FontFamily("Segoe MDL2 Assets"),Text=icons[Array.IndexOf(pages,name)],FontSize=17,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,14,0)});
             row.Children.Add(name==pages[0]?composerLabel:new TextBlock {Text=name});
@@ -261,8 +260,7 @@ internal partial class Panel : Window
                 foreach(var (id,paint) in transferBars) if(host.Progress(id) is {} update) paint(update);
             if(!playing && !busy && renderedTransfer!=host.TransferVersion) {
                 renderedTransfer=host.TransferVersion;
-                if(page is 1 or 2 || tracking!=null) Draw();
-                else if(page==0 && inspecting==null) DrawRequests();
+                if(page is 1 or 2 or 6) Draw();
                 UpdateStatus();
             }
 #if MODLAB_VERSIONED
@@ -289,8 +287,7 @@ internal partial class Panel : Window
             }
             if(busy) return;
             if(!playing) {
-                if(online!=host.Online || versionIssue!=host.VersionIssue || ((page==2 || tracking!=null) && before!=Snapshot())) Draw();
-                else if(page==0 && before!=Snapshot()) DrawRequests();
+                if(online!=host.Online || versionIssue!=host.VersionIssue || (page is 1 or 2 or 6 && before!=Snapshot())) Draw();
                 else if(tracking!=null && Lib.ActiveJobs().Any(j=>j.Id==tracking) && now-lastChart>=3000) Draw();
                 foreach(var item in Lib.ActiveJobs())
                     if(timers.TryGetValue(item.Id,out var time)) time.Text=Elapsed(item);
@@ -401,13 +398,13 @@ internal partial class Panel : Window
         State.Text=player==null ? (busy?"STARTING":"PLAYER STOPPED") :
             playing ? "PLAYING" : player.Frozen ? "GAME PAUSED" : "SYNCING";
         Feedback.Text=confirm || player==null ? notice : host.Notice??notice??
-            (host.Running ? $"{Lib.ActiveJobs().Count()} running   ·   {Lib.Pending.Count(Lib.Cached)} ready   ·   Open Create to manage requests" : ShortStatus());
+            (host.Running ? $"{Lib.ActiveJobs().Count()} running   ·   {Lib.Pending.Count(Lib.Cached)} ready   ·   Open Generations for details" : ShortStatus());
         if(string.IsNullOrEmpty(Feedback.Text)) Feedback.Text="Esc to resume";
         Feedback.ToolTip=Feedback.Text;
-        Queue.Content=$"◉    {Lib.ActiveJobs().Count()} live    ·    {Lib.Pending.Count(Lib.Cached)} ready"+(host.InFlight?"   ↓":"");
+        Queue.Content=$"◉    {Lib.ActiveJobs().Count()} live    ·    {Lib.Pending.Count} to review"+(host.InFlight?"   ↓":"");
         Recovery.Content=narrow?(confirm?"Yes":"↻"):confirm?"Confirm restart":"Restart player";
         Recovery.ToolTip=confirm?"Confirm restart":"Restart player";
-        Queue.IsEnabled=Recovery.IsEnabled=BottomNav.IsEnabled=Navigation.IsEnabled=Actions.IsEnabled=Body.IsEnabled=Requests.IsEnabled=!busy;
+        Queue.IsEnabled=Recovery.IsEnabled=BottomNav.IsEnabled=Navigation.IsEnabled=Actions.IsEnabled=Body.IsEnabled=!busy;
         Resume.IsEnabled=!busy && player!=null;
     }
     Button Button(string text,Func<Task> clicked,bool primary=false,bool enabled=true)
@@ -491,7 +488,8 @@ internal partial class Panel : Window
         if(tracking is Guid tracked) {Monitor(tracked);return;}
         if(inspecting is Guid id) {
             section=Tile(Body,Mint);
-            Heading.Text="Review";
+            bool installed=IsInstalled(id);
+            Heading.Text=installed?"Inspect installed mod":"Review revision";
             if(verifying==id || reviewError!=null) {
                 Text(verifying==id?"Checking the signed offline copy…":"Cannot use this revision. "+reviewError);
                 if(reviewError!=null && host.Online && Lib.History.FirstOrDefault(j=>j.Id==id) is {Kind:"gameplay"} recoveryJob)
@@ -506,10 +504,10 @@ internal partial class Panel : Window
                 var job=Lib.History.FirstOrDefault(j=>j.Id==id);
                 string kind=meta.AddsScene?"New scene":meta.ReplacesScene?"Scene replacement":"Gameplay";
                 var overview=new Grid {Margin=new Thickness(0,4,0,10)};
-                overview.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(SideReview?0:narrow?158:330)});
+                overview.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(narrow?158:330)});
                 overview.ColumnDefinitions.Add(new ColumnDefinition());
                 var image=new StackPanel {Margin=new Thickness(0,0,18,0)};
-                Art(SideReview?section:image,Lib.Family(id),meta.title,narrow?92:132);
+                Art(image,Lib.Family(id),meta.title,narrow?92:132);
                 overview.Children.Add(image);
                 var caption=new StackPanel {VerticalAlignment=VerticalAlignment.Center};
                 Grid.SetColumn(caption,1);overview.Children.Add(caption);
@@ -518,7 +516,7 @@ internal partial class Panel : Window
                 caption.Children.Add(Line((meta.modelIds?.Length>0?meta.modelIds.Length+" models    ·    ":"")+(meta.replaces?.Length??0)+" replacements    ·    "+(meta.uses?.Length??0)+" dependencies",Sub,14));
                 if(meta.Direct) caption.Children.Add(Line("✓   Signature verified    ·    Available offline",Blue,12,true));
                 section.Children.Add(overview);
-                if(meta.AddsScene) section.Children.Add(Line("Choose Enter in Scenes after applying.",Blue,13));
+                if(!installed && meta.AddsScene) section.Children.Add(Line("Choose Enter in Scenes after applying.",Blue,13));
                 if(meta.ReplacesScene) section.Children.Add(Line("Replaces the outdoor playground.",Amber,13));
                 string conflict=Lib.Conflict(id,meta);
                 if(conflict!=null) section.Children.Add(Line(conflict,Amber,13));
@@ -530,14 +528,14 @@ internal partial class Panel : Window
                     section.Children.Add(Line(change+" v"+prior+". Previous versions stay in History.",Blue,13));
                 }
                 Details(section,id,meta,job);
-                if(Lib.Installed.TryGetValue(Lib.Family(id),out var current) && current.Id==id && current.Enabled)
-                    Action("Disable",()=>Commit(id,false),false,player!=null);
-                else Action(primary,()=>Commit(id,true,reviewed:package),true,player!=null && conflict==null);
-                UpdateButton(Actions,job);
+                if(installed) {
+                    section.Children.Add(Line("Read-only inspection. Manage this version in Installed Mods.",Blue,13));
+                } else Action(primary,()=>Commit(id,true,reviewed:package),true,player!=null && conflict==null);
+                TimelineButton(Actions,job);
                 ExportButton(Actions,id,meta);
             } catch(Exception e) {Text("Cannot use this revision. "+e.Message);}
             Action("Back",BackToList);
-            if(Lib.Pending.Contains(id)) Action("Dismiss",()=>{Lib.Dismiss(id);notice="Review again from History.";return BackToList();});
+            if(!installed && Lib.Pending.Contains(id)) Action("Dismiss",()=>{Lib.Dismiss(id);notice="Review again from History.";return BackToList();});
             return;
         }
         bool continuing=edit?.Resume!=null;
@@ -551,6 +549,7 @@ internal partial class Panel : Window
             Body.Children.Add(Line(source!=null?source.title+"    v"+source.revision:
                 "Source v"+saved?.Revision+"   ·   "+Abbreviate(saved?.Prompt,80),Mint,15,true));
         }
+        if(edit!=null && !continuing && !retry) Body.Children.Add(Line("Generate a new revision from this version. Your installed mod stays unchanged until you review and apply the result.",Blue,14));
         if(continuing) {
             if(Lib.Draft(edit.Resume,edit.Parent) is Job priorJob) {
                 Body.Children.Add(Line("Saved draft   ·   "+TimeStamp(priorJob),Mint,13,true));
@@ -597,7 +596,7 @@ internal partial class Panel : Window
             var starters=Row();
             foreach(var job in recent) {
                 var item=CardData(job.Id);
-                if(item!=null) starters.Children.Add(Small(item.title,()=>Inspect(job)));
+                if(item!=null) starters.Children.Add(Small((IsInstalled(job.Id)?"Inspect ":"Review ")+item.title,()=>Inspect(job)));
             }
             if(recent.Length==0) foreach(var pair in new[]{
                 ("Movement","Let me glide between rooftops using a grappling cable. "),
@@ -614,11 +613,11 @@ internal partial class Panel : Window
             notice=null;
             var response=await host.Submit(edit?.Submission(prompt.Text)??prompt.Text.Trim(),edit?.Parent,edit?.Resume,edit?.RetryOf);
             nextPoll=0;
-            if(response.Complete) {notice=response.Stage;outcomes.Add(response.Id);}
+            if(response.Complete) {notice=response.Stage;outcomes.Add(response.Id);page=6;generationTab=2;}
             else {
                 if(edit!=null) outcomes.Remove(edit.From.Id);
                 if(edit?.Resume is Guid previous) outcomes.Remove(previous);
-                edit=null;prompt.Clear();RequestScroll.ScrollToTop();
+                edit=null;prompt.Clear();page=6;generationTab=0;Scroll.ScrollToTop();
                 if(player!=null) await Play();
             }
         },true,
@@ -686,12 +685,11 @@ internal partial class Panel : Window
         foreach(var map in maps.Where(m=>m.info.AddsScene)) Destination(map.key,map.info);
         Action("Create a scene",()=>{
             if(edit!=null) prompt.Clear();
-            edit=null;tracking=inspecting=null;queueOpen=false;page=0;Scroll.ScrollToTop();
+            edit=null;tracking=inspecting=null;page=0;Scroll.ScrollToTop();
             if(string.IsNullOrWhiteSpace(prompt.Text)) {prompt.Text="Create a new separate scene with ";prompt.CaretIndex=prompt.Text.Length;}
             return Task.CompletedTask;
         },true);
     }
-    bool SideReview=>Studio.Width>=1180 && inspecting!=null && page is 1 or 2;
     (int,Guid?,Guid?) drawnView=(-1,null,null);
     TextBox searchInput;
     void Draw()
@@ -709,40 +707,23 @@ internal partial class Panel : Window
         if(inspecting==null) {reviewTicket++;verifying=null;reviewError=null;reviewedCopy=null;reviewedMeta=null;}
         section=null;
         Body.Children.Clear(); Actions.Children.Clear();
-        composerLabel.Text=inspecting!=null && page==0?"Review":edit?.Resume!=null?"Continue":
+        composerLabel.Text=edit?.Resume!=null?"Continue":
             edit==null?pages[0]:edit.Parent!=null?"Update":"Retry";
-        InspectorActions.Children.Clear();
-        Requests.Width=SideReview?420:narrow?Studio.Width-104:Studio.Width>=1180?354:300;
-        DrawRequests();
+        timers.Clear();
+        transferBars.Clear();
         for(int i=0;i<pages.Length;i++) {
             var item=nav[i];
             ((StackPanel)item.Content).Children[1].Visibility=narrow?Visibility.Collapsed:Visibility.Visible;
             item.Background=i==page?Fade("#285578","#18364A",31):Brushes.Transparent;
             item.Foreground=i==page?Mint:Sub;
         }
-        ContentArea.Visibility=narrow && Requests.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
-        Grid.SetColumn(Requests,narrow?1:2);
         Heading.Text=pages[page];
-        if(SideReview) {
-            Create();
-            void MoveAll(System.Windows.Controls.Panel from,System.Windows.Controls.Panel to) {
-                while(from.Children.Count>0) {
-                    var item=from.Children[0];from.Children.RemoveAt(0);to.Children.Add(item);
-                }
-            }
-            MoveAll(Body,RequestCards);
-            MoveAll(Actions,InspectorActions);
-            section=null;
-            Heading.Text=pages[page];
-            Requests.Visibility=Visibility.Visible;
-            RequestCount.Text="Review";
-            if(changed) Reveal(Requests);
-        }
-        if(page==0 || inspecting!=null && !SideReview) Create();
+        if(inspecting!=null || tracking!=null || page==0) Create();
+        else if(page==6) DrawRequests();
         else if(page==1) Installed();
         else if(page==5) Scenes();
         else if(page==2 || page==3) History(page==3);
-        if(page==4) {
+        else if(page==4) {
             section=Tile(Body,Mint);
             Text(host.Private?"Private library":host.Remote?"Paired host":"Local host   /   127.0.0.1",true);
             Text(host.VersionIssue??(host.Online?"Connected. Installed mods also work offline.":host.Private?"Offline. Start your server to generate or update mods.":"Start your own server below or paste an invite from a friend."));

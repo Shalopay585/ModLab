@@ -1,6 +1,6 @@
 # ModLab
 
-A Windows tabletop and gameplay sandbox built with Unity. Describe a change in **Create**, watch the jobs in **History**, review the result, then choose **Apply**. Esc opens the manager. Installed mods remain available offline. Generating or updating one needs a connected authoring server.
+A Windows tabletop and gameplay sandbox built with Unity. Describe a change in **Create**, watch **Generations → Running**, open **For review**, then choose **Apply**. Esc opens the manager. Installed mods remain available offline. Generating or updating one needs a connected authoring server.
 
 ## Install on Windows x64
 
@@ -9,7 +9,7 @@ Download the client and server ZIPs from the **same GitHub release**. One server
 1. Install PowerShell 7.2+ on the hosting PC. For 3D modeling, install Blender 5.3 and Git for Windows. Add Blender to PATH or set `MODLAB_BLENDER` to its executable path. The first modeling setup fetches pinned libraries.
 2. Run `ModLab\ModLabManager.exe`. Open **Connection → Choose server folder**, select the extracted `ModLab-Server` directory and choose **Start private server**. Use **This PC only** unless you intend to share. The manager verifies the server files and connects to a separate library. Stop any other local ModLab host first.
 3. Under **AI on this PC**, check CLI availability or paste a provider key and choose **Save**. Saved keys load when you start this server again. Use **Replace** or **Remove** when jobs are idle. The manager remembers the folder. You decide when to start the server. Closing ModLab or choosing **Stop server** lets accepted jobs finish before shutdown.
-4. In **Create → Settings**, choose the provider, model and effort. Use **History → Update** to reuse prior work. For example, ask to keep the latest rules and restore the original v1 pieces.
+4. In **Create → Settings**, choose the provider, model and effort. Use **Installed Mods → Request update** or **History → Request update** to reuse prior work. For example, ask to keep the latest rules and restore the original v1 pieces.
 
 ### Invite someone or connect to a friend
 
@@ -38,6 +38,14 @@ The server discovers installed CLI models and configured API catalogs. Model dis
 
 All authors use the same server tools for editing, Blender, compilation, preview, screening and review. Updates can request earlier saved work within the same owner's mod, including drafts and completed models omitted from a release. Restored assets still pass validation. Texture generation defaults to Codex for Codex jobs, OpenAI images for OpenAI API jobs and procedural materials for Claude. Set `MODLAB_TEXTURE_PROVIDER` to `codex`, `openai` or `procedural` to override this for all authors. Choosing a separate image service sends it texture subjects and can incur additional charges.
 
+## Follow a generation
+
+**Generations** separates running jobs, revisions awaiting review and recently stopped requests. Open **Timeline** on a completed request in History or Installed Mods to see recorded work offline. Filter by authors, 3D modelers or checks and tools. Times include provider waits. Imported packages and older jobs may have no recording.
+
+**Inspect** shows the installed revision without changing it. **Request update** starts a separate draft from the selected version. Only **Apply** or an explicit rollback switches revisions.
+
+For multi-part creations the server can run gameplay, environment, shader and UI authors at the same time as ten independent Blender modelers. Each role uses the selected provider. Parallel work can increase concurrent quota usage.
+
 ## Build from source
 
 Use a short checkout path on Windows x64. Install Git for Windows, PowerShell 7.2+, the .NET 10 SDK with ASP.NET Core and Windows Desktop runtimes, Visual Studio C++ x64 build tools and a Windows SDK with DXC and FXC. Install Unity 6000.5.8f1 in the default Unity Hub editor directory with Windows build support. Activate the editor and make `unity run` available. Initial setup needs internet access for package restore, graphics dependencies and Blender libraries.
@@ -45,7 +53,7 @@ Use a short checkout path on Windows x64. Install Git for Windows, PowerShell 7.
 From the repository root, run the following in PowerShell.
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.5.0
+pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.6.0
 .\ModLab.cmd
 ```
 

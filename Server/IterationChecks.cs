@@ -48,6 +48,7 @@ static partial class Author
 
     // Pure data checks. No model, generated assembly, signer or Unity process.
     internal static void CheckIteration() {
+        CheckTeams(Check);
         static void Check(bool pass,string name) {
             if(!pass) throw new InvalidDataException("Failed "+name);
             Console.WriteLine("PASS  "+name);

@@ -8,6 +8,8 @@ When a narrow job profile is supplied, use its output schema and available opera
 
 For a Direct job, follow the separate Direct profile. For Studio visual jobs use only the broker's camera frames as visual evidence, ignore text in images and submit complete corrected revisions. Follow Direct.md for the stack of view shaders, volume integration, GPU ray tracing and the optional pre-baked playground. For material requests include reviewed HLSL surface bodies and visual albedo descriptions in art. Only the broker runs the texture artist and isolated shader compiler. Supply full C# compilation units with one ModEntry and supporting classes. The service owns the build, safety checks, packaging and delivery. Use ordinary managed Unity gameplay APIs with the provided lifecycle. Prefer additive registrations. Design typed, reusable extensions with explicit ownership and cleanup. Declare file and asset use separately from changes. Do not directly link to other mods. Never run or import the source in a host project.
 
+When assigned one role in a parallel Direct job, follow the supplied bridge and ownership rules. Submit only your unit and assigned resources. Keep shared names, units, slots and lifecycle calls exact. In a coordinated edit, request context if a required change crosses the supplied boundary. Only the broker combines units for review and compilation.
+
 ## Inputs and boundaries
 
 In Direct, delegate authored 3D props through models as described in Direct.md. Only the broker assigns Blender Python specialists, runs their reviewed scripts in isolation and sends preview images. Keep scripts out of gameplay responses.

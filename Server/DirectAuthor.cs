@@ -250,11 +250,12 @@ static partial class Author
         bool retryGraphics=RetryGraphics(saved,job.FollowUp);
         using var budget=new AttemptBudget(job,token);
         ModelRequest[] planned=[];
+        var library=new ModelKit();
         await using var early=new EarlyModels(budget.DesignToken);
         var direction=await DesignGoal(job,gameplay,screen,saved?.Direction,budget,stage,Log,token,plan=>{
             if(budget.Expired || plan.models is not {Length:>0}) return;
             planned=plan.models.Select(archive.Resolve).ToArray();
-            early.Start(ct=>Models(planned,job,work,previous,priorWork,null,false,stage,Log,ct,plan.look,archive));
+            early.Start(ct=>Models(planned,job,work,previous,priorWork,null,false,stage,Log,ct,plan.look,archive,library));
         },basis?.models??context.previousModels,archive.Catalog);
         inspect|=direction.look.Length>0 || planned.Length>0;
         EditIssue[] pending=saved?.Pending??[];
@@ -328,6 +329,9 @@ static partial class Author
             bool patch=basis?.decision=="create" && !repeated &&
                 (problem is "failed" or "camera-refine" or "camera-critical" || problem=="" && screen.scope=="small" ||
                 problem=="resume" && history.LastOrDefault()?.StartsWith("failed ",StringComparison.Ordinal)==true);
+            bool updateTeam=problem=="" && basis?.decision=="create" && Layout(basis).Length>0 &&
+                screen.scope!="small" && planned.Length==0 && screen.topics?.Contains("models")!=true;
+            patch|=updateTeam;
             string action=pass.Finishing?"Finishing playable behavior and fixing blockers":trial?"Testing the core effect before adding detail":problem=="prototype"?"Completing the scene from the tested prototype":
                 pass.Number==1?activity:repeated?"Trying a different approach":problem=="failed"?"Fixing compiler diagnostics":
                 references!=null?"Refining the design from camera frames":"Repairing the Unity scripts";
@@ -341,7 +345,8 @@ static partial class Author
             bool edit=!retryWhole && patch && (!expanded || problem=="failed") &&
                 (problem!="" || basis?.models is not {Length:>0} && screen.topics?.Contains("models")!=true);
             var recoveredHistory=new List<string>();
-            if(archive.Catalog!=null && (planned.Length>0 || screen.topics?.Contains("models")==true)) edit=false;
+            if(archive.Catalog!=null && problem=="" && (planned.Length>0 || screen.topics?.Contains("models")==true)) edit=false;
+            edit|=updateTeam && !retryWhole;
             while(true) {
                 token.ThrowIfCancellationRequested();
                 bool composing=screen.topics?.Contains("camera")==true && screen.topics.All(t=>t is "lighting" or "camera");
@@ -350,6 +355,12 @@ static partial class Author
                 stage($"{action}  ·  {effort} effort  ·  {pass.Label}");
                 string operation=previous==null?"create":"update";
                 var timing=Timing(job,pass);
+                if(!pass.Finishing && pass.Number==1 && basis==null && previous==null && !quick &&
+                    screen.scope!="small" && direction.team is {} team && Departments(team).Length>1 &&
+                    team.integration!=null && Description(team.integration.Replace('_',' '),1400) && Bridge(team) is {} bridge) {
+                    draft=await TeamDraft(team,bridge,job,screen,gameplay,direction,pass,effort,stage,Log,token);
+                    break;
+                }
                 string instruction=pass.Finishing?FinishRules+" Return decision create for a working plugin. Use @keep for unchanged parts.":trial?
                     "Return decision prototype for a minimal working isolated preview of the hardest rendering or simulation feature. Exercise real inputs at the intended scale. Defer decor until the next pass. Never optimize for the preview.":
                     "Return decision create only for the complete goal. Finish any prototype. Preserve all unaffected features and fix the reported problem. Use @keep for untouched parts. Return a complete file for substantial or ambiguous changes.";
@@ -378,9 +389,21 @@ static partial class Author
                     }
                     if(answer.decision!="context")throw new InvalidDataException("Declined. "+Plain(answer.summary,110));
                 } else if(edit) {
-                    var change=await Generate<Edits>("Edit",request,token,effort,job.Fast,references,stage);
+                    var assignments=AssignEdits(basis!,problem,feedback,direction.team);
+                    bool coordinated=assignments.Count>1 && !pass.Finishing && (screen.scope!="small" || problem!="");
+                    var change=coordinated
+                        ? await TeamEdits(basis!,assignments,job,gameplay,direction,feedback,pass,effort,references,stage,token)
+                        : await Generate<Edits>("Edit",request,token,effort,job.Fast,references,stage);
                     Metric(JsonSerializer.Serialize(change).Length);
                     if(change.decision=="refuse") throw new InvalidDataException("Declined. "+Plain(change.summary,110));
+                    if(coordinated && change.decision=="context" && change.edits.Length>0) {
+                        // Another role needs a structural change. Supply the independent work to
+                        // the full author, never to compilation as an incomplete candidate.
+                        var partial=Patch(basis!,change,previous!=null && problem=="");
+                        Preserve(partial with {Pending=[..partial.Pending,new EditIssue("draft",0,
+                            "Complete missing structural work while preserving successful specialist changes.")]},change);
+                        retryWhole=true;
+                    }
                     if(change.decision=="edit") {
                         var merge=Patch(basis!,change,previous!=null && problem=="");
                         if(merge.Pending.Length==0) {
@@ -430,14 +453,22 @@ static partial class Author
 
         var failedInputs=new HashSet<string>();
         Action? publishWorking=null;
-        for(int attempt=1;budget.CanRepair;attempt++) {
+        Plugin? working=null,incremental=null;
+        for(int attempt=1;budget.CanRepair || incremental!=null;attempt++) {
             token.ThrowIfCancellationRequested();
             // Spend a finishing pass on concrete build errors while the design window remains.
             // Keep the last camera-checked revision as the fallback, including after a second failed patch.
-            if(!budget.CanImprove && publishWorking!=null && !RepairBeforeFallback(problem,budget.Expired)) break;
+            if(incremental==null && !budget.CanImprove && publishWorking!=null && !RepairBeforeFallback(problem,budget.Expired)) break;
             Plugin draft;
             bool finishing=false;
-            if(attempt==1 && (recheck || retryGraphics)) {
+            bool checkingSubset=incremental!=null;
+            if(incremental!=null) {
+                draft=incremental;
+                incremental=null;
+                finishing=!budget.CanImprove;
+                stage("Rechecking independent improvements with the last working components");
+                Log("incremental-recheck",Hash(CompilationInput(draft)));
+            } else if(attempt==1 && (recheck || retryGraphics)) {
                 stage(retryGraphics?"Rechecking the saved draft with current graphics support":"Rechecking the saved draft with the current compiler");
                 Log("checkpoint-retry","Unedited draft. Fresh review required.");
                 draft=saved!.Draft;
@@ -535,6 +566,8 @@ static partial class Author
                         throw new InvalidDataException("Invalid compiled material shader set.");
                 } catch(SourceDiagnostic e) {
                     failedInputs.Add(digest);
+                    if(!checkingSubset && working!=null)
+                        incremental=KeepPolish(working,draft,e.Message);
                     if(publishWorking!=null)
                         File.WriteAllText(Path.Combine(work,$"failed-polish-{attempt}.json"),JsonSerializer.Serialize(new {draft,error=e.Message}));
                     RecordIssue("failed",e.Message);SaveDraft(e.Message,compilerRejected:true);
@@ -556,7 +589,7 @@ static partial class Author
                 async Task<ModelResult[]> Assemble() {
                     await early.Join(Log,token);
                     return await Models(requests,job,work,previous,priorWork,direction.observations,
-                        finishing || budget.Expired,stage,Log,finishing || budget.Expired?token:budget.DesignToken,direction.look,archive);
+                        finishing || budget.Expired,stage,Log,finishing || budget.Expired?token:budget.DesignToken,direction.look,archive,library);
                 }
                 var assembly=Assemble();
                 var joined=Task.WhenAll(assembly,painting);
@@ -692,6 +725,7 @@ static partial class Author
                         // Keep only the last complete, reviewed, playable candidate. If optional
                         // polish stalls, sign these exact bytes with their matching checkpoint.
                         string checkpoint=File.ReadAllText(Path.Combine(work,"checkpoint.json"));
+                        working=draft;
                         publishWorking=()=>{
                             token.ThrowIfCancellationRequested();
                             stage("Keeping the last playable revision without further polish");

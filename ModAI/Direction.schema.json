@@ -1,8 +1,19 @@
 {
   "type":"object",
   "additionalProperties":false,
-  "required":["concept","play","look","checks","subjects","models"],
+  "required":["concept","play","look","checks","subjects","models","team"],
   "properties":{
+    "team":{"type":"object","additionalProperties":false,
+      "required":["ui","environment","shaders","integration","state"],
+      "properties":{
+        "ui":{"type":"boolean"},"environment":{"type":"boolean"},"shaders":{"type":"boolean"},
+        "integration":{"type":"string"},
+        "state":{"type":"array","items":{"type":"object","additionalProperties":false,
+          "required":["name","type"],"properties":{
+            "name":{"type":"string"},
+            "type":{"type":"string","enum":["int","float","bool","string","Vector2","Vector3","Color","Transform","GameObject","int[]","float[]","bool[]","string[]","Vector3[]","Transform[]","GameObject[]"]}
+          }}}
+      }},
     "concept":{"type":"string"},
     "play":{"type":"string"},
     "look":{"type":"string"},

@@ -81,7 +81,7 @@
     <DockPanel>
      <Button Name="Recovery" DockPanel.Dock="Bottom" Click="Restart" Content="Restart player" Background="#1D2A36" FontSize="14"/>
      <StackPanel Name="BottomNav" DockPanel.Dock="Bottom" Margin="0,0,0,6"/>
-     <StackPanel Name="Navigation"/>
+     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Name="Navigation"/></ScrollViewer>
     </DockPanel>
    </Border>
    <Grid Name="ContentArea" Grid.Column="1" Margin="23,16,14,14">
@@ -92,13 +92,6 @@
     </ScrollViewer>
     <WrapPanel Name="Actions" Grid.Row="2" Margin="0,10,0,0"/>
    </Grid>
-   <DockPanel Name="Requests" Grid.Column="2" Width="352" Margin="0,15,10,12" Visibility="Collapsed">
-    <TextBlock DockPanel.Dock="Top" Name="RequestCount" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Mint}" Margin="0,7,0,13"/>
-    <WrapPanel Name="InspectorActions" DockPanel.Dock="Bottom" Margin="0,9,0,0" />
-    <ScrollViewer Name="RequestScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-     <StackPanel Name="RequestCards" Margin="0,0,9,0"/>
-    </ScrollViewer>
-   </DockPanel>
   </Grid>
   <Border Grid.Row="2" Background="#8C091421" BorderThickness="0,1,0,0" BorderBrush="#273645">
    <Grid>

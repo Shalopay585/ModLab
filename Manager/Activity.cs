@@ -13,6 +13,7 @@ namespace ModLab;
 internal partial class Panel
 {
     Guid? tracking;
+    int laneFilter;
     int previousPage;
     double previousScroll;
     string detail="Play";
@@ -38,27 +39,28 @@ internal partial class Panel
         return Task.CompletedTask;
     }
     Task Track(Job job) {
-        Remember();
+        if(inspecting==null) Remember();
+        laneFilter=0;
         tracking=job.Id;
         inspecting=null;
-        page=0;
+        page=6;
         Scroll.ScrollToTop();
         return Task.CompletedTask;
     }
     void Monitor(Guid id) {
         lastChart=Environment.TickCount64;
-        Heading.Text="Generation";
+        Heading.Text="Worker timeline";
         var job=Lib.History.FirstOrDefault(j=>j.Id==id);
         Action("Back",BackToList);
         if(job==null) {Text("This request is no longer available.");return;}
         var panel=Tile(Body,Blue);
-        Header(panel,Abbreviate(job.Prompt,84),job.Revision,job.Complete?"Finished":Elapsed(job),Blue,job.Complete?null:job);
+        Header(panel,Abbreviate(job.Prompt,84),job.Revision,job.Complete?"Recorded timeline":Elapsed(job),Blue,job.Complete?null:job);
         panel.Children.Add(Line(job.Stage,Brushes.White,15,true));
         panel.Children.Add(Line(SettingsSummary(job)+"    /    "+TimeStamp(job),Sub,13));
         Chart(panel,job);
         TransferBar(panel,job);
         if(!job.Complete) Action("Cancel generation",()=>host.Cancel(id),false,host.Online && job.Stage!="Cancelling");
-        else if(job.Stage=="Ready") Action(Lib.Cached(id)?"Review":"Download",()=>Inspect(job),true,!host.Transferring(id) && (Lib.Cached(id)||host.Online));
+        else if(job.Stage=="Ready") Action(IsInstalled(id)?"Inspect":Lib.Cached(id)?"Review":"Download",()=>Inspect(job),true,!host.Transferring(id) && (Lib.Cached(id)||host.Online));
         else RetryActions(Actions,job);
         var below=Tile(Body,Sub);
         Details(below,id,null,job,true);
@@ -72,6 +74,21 @@ internal partial class Panel
         }
         long now=Math.Max(1,spans.Max(x=>x.End??x.Start));
         if(!job.Complete) now=Math.Max(now,(long)(DateTimeOffset.UtcNow-job.Started).TotalMilliseconds);
+        if(!compact) {
+            static bool Designer(AgentSpan s)=>s.Role is "Gameplay author" or "Environment author" or "UI author" or "Shader author" or "Main modAI" or "Art director";
+            var filters=Controls(target);
+            void Filter(string label,int index) {
+                filters.Children.Add(Small(label,()=>{laneFilter=index;return Task.CompletedTask;},laneFilter==index));
+            }
+            Filter("All workers",0);
+            Filter("Authors",1);
+            Filter("3D modelers",2);
+            Filter("Checks & tools",3);
+            spans=spans.Where(s=>laneFilter switch {
+                1=>Designer(s),2=>s.Role=="3D artist",3=>!Designer(s) && s.Role!="3D artist",_=>true
+            }).ToArray();
+            if(spans.Length==0) {target.Children.Add(Line("No recorded work in this group.",Sub,13));return;}
+        }
         var lanes=new List<List<AgentSpan>>();
         foreach(var span in spans.OrderBy(x=>x.Start)) {
             var lane=lanes.FirstOrDefault(row=>row[0].Role==span.Role && row[0].Subject==span.Subject && row.Last().End<=span.Start);
@@ -79,7 +96,7 @@ internal partial class Panel
             lane.Add(span);
         }
         int active=job.Complete?0:spans.Count(x=>!x.End.HasValue);
-        var legend=Line((job.Complete?spans.Length+" steps":active+(host.Online?" working":" last active"))+
+        var legend=Line((job.Complete?lanes.Count+" lanes":active+(host.Online?" working":" last active"))+
             "     /     "+TimeAt(now)+(compact?"":"     ·     "+spans.Length+" events"),Mint,13,true);
         legend.Margin=new Thickness(0,12,0,7);
         target.Children.Add(legend);
@@ -90,7 +107,7 @@ internal partial class Panel
             string who=latest.Role+(string.IsNullOrEmpty(latest.Subject)?"":"  /  "+latest.Subject);
             Brush ink=latest.Role switch {
                 "3D artist" or "Texture artist"=>ColorBrush("#C2A1FF"),
-                "Main modAI" or "Art director"=>ColorBrush("#76C9FF"),
+                "Main modAI" or "Art director" or "Gameplay author" or "Environment author" or "UI author" or "Shader author"=>ColorBrush("#76C9FF"),
                 "Screener" or "Code reviewer" or "Model reviewer" or "Art reviewer" or "Visual reviewer"=>ColorBrush("#FFC47F"),
                 _=>Mint
             };
@@ -125,17 +142,17 @@ internal partial class Panel
                     bar.BeginAnimation(OpacityProperty,new DoubleAnimation(.65,1,TimeSpan.FromSeconds(.9)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
             }
             if(!compact) {
-                var duration=TimeAt(Math.Max(0,(latest.End??now)-latest.Start));
-                var caption=Line((live?"●   ":latest.Result=="failed"?"!   ":latest.Result=="cancelled"?"×   ":"✓   ")+duration+"   "+latest.Task,
+                var duration=TimeAt(lane.Sum(x=>Math.Max(0,(x.End??now)-x.Start)));
+                var caption=Line((live?"●   ":latest.Result=="failed"?"!   ":latest.Result=="cancelled" || latest.End==null?"×   ":"✓   ")+duration+"   "+(lane.Count>1 && !live?lane.Count+" tasks":latest.Task),
                     live?ink:latest.Result=="failed"?Amber:Sub,12);
                 caption.Margin=new Thickness(12,2,0,2);caption.TextWrapping=TextWrapping.NoWrap;
-                caption.TextTrimming=TextTrimming.CharacterEllipsis;caption.ToolTip=latest.Task+"   ·   "+(latest.Result??"working");
+                caption.TextTrimming=TextTrimming.CharacterEllipsis;caption.ToolTip=duration+" total   ·   "+latest.Task+"   ·   "+(latest.Result??"working");
                 Grid.SetColumn(caption,2);row.Children.Add(caption);
             }
             target.Children.Add(row);
         }
         if(compact && lanes.Count>Math.Max(3,active)) target.Children.Add(Line("Open activity to see all "+spans.Length+" events",Sub,12));
-        if(!compact) target.Children.Add(Line("00:00     ·     Hover over a segment for task and timing     ·     "+TimeAt(now),Sub,12));
+        if(!compact) target.Children.Add(Line("00:00     ·     Totals per lane. Hover for individual tasks     ·     "+TimeAt(now),Sub,12));
     }
 
     readonly Dictionary<Guid,Action<Host.Transfer>> transferBars=new();
@@ -163,11 +180,9 @@ internal partial class Panel
     void QueueClick(object sender,RoutedEventArgs args) {
         if(host==null || busy) return;
         tracking=inspecting=null;
-        page=0;
-        queueOpen=!queueOpen;
-        if(!narrow) queueOpen=true;
-        RequestScroll.ScrollToTop();
+        page=6;
+        generationTab=Lib.ActiveJobs().Any()?0:Lib.Pending.Count>0?1:outcomes.Count>0?2:0;
+        Scroll.ScrollToTop();
         Draw();
     }
-    bool queueOpen;
 }

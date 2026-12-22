@@ -64,7 +64,6 @@ internal partial class Panel
         }
         if(job!=null) {
             options.Add(job.Kind=="shared"?"Origin":"Request");
-            if(job.Timeline?.Length>0 && tracking!=id) options.Add("Workers");
             if(job.Activity?.Length>0) options.Add("Log");
         }
         if(options.Count==0) return;
@@ -96,7 +95,7 @@ internal partial class Panel
             switch(current) {
                 case "Play":
                     Note("In game",meta.summary);
-                    if(meta.AddsScene) Note("Start playing","After Apply, open Scenes and choose Enter.");
+                    if(meta.AddsScene) Note("Start playing",IsInstalled(id)?"When enabled, open Scenes and choose Enter.":"After Apply, open Scenes and choose Enter.");
                     if(meta.ReplacesScene) Note("World","Replaces the outdoor playground while enabled.");
                     Note("Highlights",string.Join("   ·   ",(meta.adds??[]).Take(5)));
                     break;
@@ -121,11 +120,6 @@ internal partial class Panel
                     Note(job.FollowUp?"Follow-up":job.RetryOf!=null?"Edited request":"Original request",job.Prompt);
                     Note("Settings",TimeStamp(job)+"   ·   "+SettingsSummary(job));break;
                 case "Origin":Note("Signed import",TimeStamp(job)+"   ·   Updates are available to the original creator.");break;
-                case "Workers":
-                    bool summary=SideReview || !main;
-                    Chart(info,job,summary);
-                    if(summary) Controls(info).Children.Add(Small("Full timeline",()=>Track(job)));
-                    break;
                 case "Log":
                     foreach(string item in job.Activity.Reverse()) info.Children.Add(Line(item,Sub,13));
                     break;
@@ -146,7 +140,7 @@ internal partial class Panel
         edit=target;
         prompt.Text=target.Text;
         prompt.CaretIndex=prompt.Text.Length;
-        tracking=inspecting=null;queueOpen=false;filter=null;page=0;notice=null;
+        tracking=inspecting=null;filter=null;page=0;notice=null;
         Scroll.ScrollToTop();
         Dispatcher.BeginInvoke(new System.Action(()=>{prompt.Focus();prompt.ScrollToEnd();}));
     }
@@ -168,7 +162,7 @@ internal partial class Panel
     void UpdateButton(WrapPanel row,Job job)
     {
         if(job?.Kind!="gameplay") return;
-        row.Children.Add(Small("Update",()=>{BeginEdit(new PromptEdit(job,job.Id));return Task.CompletedTask;},false,!Lib.Updating(job.Family())));
+        row.Children.Add(Small("Request update",()=>{BeginEdit(new PromptEdit(job,job.Id));return Task.CompletedTask;},false,!Lib.Updating(job.Family())));
     }
 
     int reviewTicket;
@@ -204,8 +198,7 @@ internal partial class Panel
         tracking=null;
         detail="Play";
         inspecting=job.Id;notice=null;
-        if(page is not (1 or 2)) page=0;
-        if(SideReview) RequestScroll.ScrollToTop(); else Scroll.ScrollToTop();
+        Scroll.ScrollToTop();
         verifying=job.Id;
         _=ReadReview(Lib,job.Id,++reviewTicket);
         return Task.CompletedTask;
@@ -243,7 +236,7 @@ internal partial class Panel
             if(dialog.ShowDialog(this)==true) {
                 Remember();tracking=null;detail="Play";
                 inspecting=Lib.Import(dialog.FileName);
-                page=0;Scroll.ScrollToTop();RequestScroll.ScrollToTop();
+                page=0;Scroll.ScrollToTop();
                 notice="Signature verified. Review before applying.";
             }
         } catch(Exception e) {
@@ -254,29 +247,41 @@ internal partial class Panel
     }
 #endif
 
+    bool IsInstalled(Guid id)=>Lib.Installed.TryGetValue(Lib.Family(id),out var installed) && installed.Id==id;
+
+    void TimelineButton(WrapPanel row,Job job) {
+        if(job?.Timeline?.Length>0) row.Children.Add(Small("Timeline",()=>Track(job)));
+    }
+
+    int generationTab;
     void DrawRequests()
     {
-        timers.Clear();
-        transferBars.Clear();
-        RequestCards.Children.Clear();
-        Requests.Visibility=Visibility.Collapsed;
-        if(page!=0 || inspecting!=null || tracking!=null || (narrow && !queueOpen)) return;
-        var active=Lib.ActiveJobs().OrderBy(j=>j.Started).ToArray();
-        var ready=Lib.Pending.Select(id=>Lib.History.FirstOrDefault(j=>j.Id==id)).Where(j=>j!=null).ToArray();
-        var failed=Lib.History.Where(j=>outcomes.Contains(j.Id) && !Lib.Trash.Contains(j.Family())).ToArray();
-        if(active.Length+ready.Length+failed.Length==0 && !queueOpen) return;
-        Requests.Visibility=Visibility.Visible;
-        RequestCount.Text=string.Join("   ·   ",new[] { active.Length>0?active.Length+" running":null,
-            ready.Length>0?ready.Length+" for review":null,failed.Length>0?failed.Length+" stopped":null }.Where(x=>x!=null));
-        if(string.IsNullOrWhiteSpace(RequestCount.Text)) RequestCount.Text="No open requests";
-        foreach(var job in active.Concat(ready).Concat(failed)) {
-            bool stopped=outcomes.Contains(job.Id);
+        var running=Lib.ActiveJobs().OrderBy(j=>j.Started).ToArray();
+        var ready=Lib.History.Where(j=>j.Complete && j.Stage=="Ready" && Lib.Pending.Contains(j.Id) && !Lib.Trash.Contains(j.Family())).ToArray();
+        var failed=Lib.History.Where(j=>j.Complete && j.Stage!="Ready" && outcomes.Contains(j.Id) && !Lib.Trash.Contains(j.Family())).ToArray();
+        var groups=new[]{running,ready,failed};
+        string[] labels={"Running","For review","Stopped"};
+        var tabs=Controls(Body);
+        for(int i=0;i<groups.Length;i++) {
+            int index=i;
+            tabs.Children.Add(Small(labels[i]+"    "+groups[i].Length,()=>{generationTab=index;Scroll.ScrollToTop();return Task.CompletedTask;},generationTab==i));
+        }
+        Body.Children.Add(Line(generationTab switch {
+            0=>"Follow live work or cancel a request. Completed revisions move to For review.",
+            1=>"Review a finished revision before applying it. Dismissed revisions stay in History.",
+            _=>"Inspect the final timeline or continue a saved draft. Earlier attempts are in History."
+        },Sub,14));
+        if(groups[generationTab].Length==0)
+            Body.Children.Add(Line(generationTab==0?"No active generations.":generationTab==1?"No revisions waiting for review.":"No new stopped requests.",Mint,15,true));
+        Action("Open History",()=>{page=2;filter=null;outcome=period=0;Scroll.ScrollToTop();return Task.CompletedTask;});
+        foreach(var job in groups[generationTab]) {
+            bool stopped=generationTab==2;
             var tint=stopped?Amber:job.Complete?Mint:Blue;
-            var panel=Tile(RequestCards,tint);
+            var panel=Tile(Body,tint);
             var meta=job.Complete && !stopped?CardData(job.Id):null;
             if(meta!=null) Art(panel,job.Family(),meta.title,76);
             if(meta!=null) {
-                Header(panel,meta.title,meta.revision,"Ready",tint);
+                Header(panel,meta.title,meta.revision,"Awaiting review",tint);
                 Summary(panel,meta,true);
             } else JobState(panel,job,tint);
             TransferBar(panel,job);
@@ -288,6 +293,7 @@ internal partial class Panel
                 buttons.Children.Add(Small("Cancel",()=>host.Cancel(job.Id),false,host.Online && job.Stage!="Cancelling"));
                 continue;
             }
+            TimelineButton(buttons,job);
             if(!stopped) buttons.Children.Add(Small(host.Transferring(job.Id)?"Downloading":host.Progress(job.Id)?.Failed==true?"Retry":Lib.Cached(job.Id)?"Review":"Download",()=>Inspect(job),true,!host.Transferring(job.Id)&&(Lib.Cached(job.Id)||host.Online)));
             else RetryActions(buttons,job);
             buttons.Children.Add(Small("Dismiss",()=>{outcomes.Remove(job.Id);Lib.Dismiss(job.Id);return Task.CompletedTask;}));
@@ -300,7 +306,7 @@ internal partial class Panel
         string kind=source?.title??(job.Parent!=null?"Update":job.Complete && job.Stage!="Ready"?"Original request":"New mod");
         if(job.Resume!=null) kind=(job.FollowUp?"Follow-up":"Continuation")+(source!=null?"   ·   "+source.title:"");
         else if(job.RetryOf!=null) kind="Retry   ·   "+kind;
-        string label=!job.Complete?Elapsed(job):job.Stage=="Ready"?"Ready":TimeStamp(job);
+        string label=!job.Complete?Elapsed(job):job.Stage=="Ready"?(Lib.Pending.Contains(job.Id)?"Awaiting review":"Ready"):TimeStamp(job);
         Header(panel,kind,job.Parent!=null?job.Revision:0,label,color,!job.Complete?job:null);
         if(!job.Complete) {
             panel.Children.Add(Line(Abbreviate(job.Prompt,76)));
@@ -333,7 +339,7 @@ internal partial class Panel
         Search("Search titles or gameplay effects");
         int seen=0;
         var gallery=new WrapPanel();
-        bool rows=list || SideReview;
+        bool rows=list;
         if(!rows) Body.Children.Add(gallery);
         var entries=Lib.Installed.OrderByDescending(x=>Lib.History.FirstOrDefault(j=>j.Id==x.Value.Id)?.Started).AsEnumerable();
         if(sortTitle) entries=entries.OrderBy(x=>CardData(x.Value.Id)?.title);
@@ -371,11 +377,12 @@ internal partial class Panel
             }
             if(issue!=null) section.Children.Add(Line(issue,Amber,13));
             var row=Controls(section);
-            if(candidate!=null) row.Children.Add(Small("Review v"+candidate.Revision,()=>Inspect(candidate),true,Lib.Cached(candidate.Id)||host.Online));
+            if(candidate!=null) row.Children.Add(Small((Lib.Cached(candidate.Id)?"Review v":"Download v")+candidate.Revision,()=>Inspect(candidate),true,Lib.Cached(candidate.Id)||host.Online));
             row.Children.Add(Small(active?"Disable":"Enable",()=>Commit(id,!active),!active,active || (player!=null && issue==null)));
             if(meta?.AddsScene==true && active && Lib.Scene!=pair.Key)
                 row.Children.Add(Small("Enter",()=>Enter(pair.Key),true,player!=null));
             if(meta!=null && job!=null) row.Children.Add(Small("Inspect",()=>Inspect(job)));
+            TimelineButton(row,job);
             UpdateButton(row,job);
             var more=new Expander{Header="Manage versions",Foreground=Sub,Margin=new Thickness(0,5,0,0)};
             section.Children.Add(more);
@@ -437,8 +444,8 @@ internal partial class Panel
                 row.Children.Add(Small("Cancel",()=>host.Cancel(job.Id),false,host.Online && job.Stage!="Cancelling"));
                 continue;
             }
+            if(!trash) TimelineButton(row,job);
             if(!ready){RetryActions(row,job);continue;}
-            if(!trash && job.Timeline?.Length>0) row.Children.Add(Small("Activity",()=>Track(job)));
             if(trash) {
                 row.Children.Add(Small("Restore history ("+count+")",()=>{
                     Remember();
@@ -450,8 +457,8 @@ internal partial class Panel
                 continue;
             }
             bool rollback=Lib.Installed.TryGetValue(job.Family(),out var slot) && slot.Id!=job.Id;
-            row.Children.Add(Small(host.Transferring(job.Id)?"Downloading":host.Progress(job.Id)?.Failed==true?"Retry download":!Lib.Cached(job.Id)?"Download":rollback?"Review version":"Review",()=>Inspect(job),true,!host.Transferring(job.Id)&&(host.Online || Lib.Cached(job.Id))));
-            UpdateButton(row,job);
+            row.Children.Add(Small(host.Transferring(job.Id)?"Downloading":host.Progress(job.Id)?.Failed==true?"Retry download":!Lib.Cached(job.Id)?"Download":IsInstalled(job.Id)?"Inspect":rollback?"Review version":"Review",()=>Inspect(job),true,!host.Transferring(job.Id)&&(host.Online || Lib.Cached(job.Id))));
+            if(!Lib.Pending.Contains(job.Id)) UpdateButton(row,job);
             ExportButton(row,job.Id,meta);
             if(slot==null) TrashButton(row,job.Id,job.Family());
         }
