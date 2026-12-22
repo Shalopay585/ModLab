@@ -1,0 +1,31 @@
+* text=auto
+# The compatibility ID includes the exact bytes of game and renderer inputs.
+ModLab/Assets/** text=auto eol=lf
+ModLab/Packages/** text=auto eol=lf
+ModLab/ProjectSettings/** text=auto eol=lf
+ModLab/ProjectSettings/ProjectSettings.asset text eol=crlf
+Sandbox/GraphArgs.hlsl text eol=lf
+Sandbox/GraphPass.h text eol=lf
+Sandbox/HardwarePath.hlsl text eol=lf
+Sandbox/HardwarePath.h text eol=crlf
+Sandbox/MaterialGPU.cpp text eol=crlf
+Sandbox/RTXPT.hlsl text eol=crlf
+Sandbox/UnityDX12.h text eol=crlf
+Tools/Get-RTXPT.ps1 text eol=crlf
+# Preserve Unity's vendored TextMesh Pro files byte for byte, including mixed endings.
+"ModLab/Assets/TextMesh Pro/**" -text !eol whitespace=cr-at-eol,-space-before-tab
+"ModLab/Assets/TextMesh Pro/**/*.meta" text eol=lf
+*.ttf binary
+*.md text eol=lf
+*.cs text eol=lf
+*.meta text eol=lf
+*.unity text eol=lf
+*.prefab text eol=lf
+*.png binary
+*.jpg binary
+*.fbx binary
+*.glb binary
+*.blend binary
+# Preserve upstream TMP shader indentation from Unity's essential resources.
+"ModLab/Assets/TextMesh Pro/Shaders/*.shader" whitespace=cr-at-eol,-space-before-tab
+*.sh text eol=lf

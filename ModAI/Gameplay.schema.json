@@ -1,0 +1,278 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision",
+    "title",
+    "summary",
+    "docs",
+    "patches",
+    "design"
+  ],
+  "properties": {
+    "decision": {
+      "type": "string",
+      "enum": [
+        "create",
+        "refuse"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "docs": {
+      "type": "string"
+    },
+    "patches": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "mode",
+          "body",
+          "fields",
+          "helpers",
+          "objects"
+        ],
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "prefix",
+              "postfix",
+              "replace",
+              "tick"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "string"
+          },
+          "helpers": {
+            "type": "string"
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "shape",
+                "color",
+                "gravity",
+                "width",
+                "height",
+                "depth",
+                "mass",
+                "bounce",
+                "lifetime"
+              ],
+              "properties": {
+                "shape": {
+                  "type": "string",
+                  "enum": [
+                    "Cube",
+                    "Sphere",
+                    "Capsule",
+                    "Cylinder"
+                  ]
+                },
+                "color": {
+                  "type": "string"
+                },
+                "gravity": {
+                  "type": "boolean"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                },
+                "depth": {
+                  "type": "number"
+                },
+                "mass": {
+                  "type": "number"
+                },
+                "bounce": {
+                  "type": "number"
+                },
+                "lifetime": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "design": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fresh",
+        "parts"
+      ],
+      "properties": {
+        "fresh": {
+          "type": "boolean"
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "target",
+              "color",
+              "accent",
+              "shape",
+              "pattern",
+              "action",
+              "position",
+              "rotation",
+              "size",
+              "vertices",
+              "triangles",
+              "parent",
+              "slot",
+              "solid",
+              "speed",
+              "radius",
+              "strength",
+              "metallic",
+              "gloss"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string"
+              },
+              "accent": {
+                "type": "string"
+              },
+              "shape": {
+                "type": "string",
+                "enum": [
+                  "box",
+                  "ball",
+                  "capsule",
+                  "cylinder",
+                  "cone",
+                  "ring",
+                  "lathe",
+                  "mesh",
+                  "paint",
+                  "remove",
+                  "spell"
+                ]
+              },
+              "pattern": {
+                "type": "string",
+                "enum": [
+                  "flat",
+                  "stripes",
+                  "checks",
+                  "marble",
+                  "grain",
+                  "dots",
+                  "scales",
+                  "glow"
+                ]
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "spin",
+                  "float",
+                  "orbit",
+                  "collect",
+                  "pulse",
+                  "burst",
+                  "fire",
+                  "ice",
+                  "pull",
+                  "push",
+                  "bounce",
+                  "vector"
+                ]
+              },
+              "position": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "rotation": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "size": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "vertices": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "triangles": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "parent": {
+                "type": "integer"
+              },
+              "slot": {
+                "type": "integer"
+              },
+              "solid": {
+                "type": "boolean"
+              },
+              "speed": {
+                "type": "number"
+              },
+              "radius": {
+                "type": "number"
+              },
+              "strength": {
+                "type": "number"
+              },
+              "metallic": {
+                "type": "number"
+              },
+              "gloss": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+# ModLab
+
+A Windows tabletop and gameplay sandbox built with Unity. Describe a change in **Create**, watch the jobs in **History**, review the result, then choose **Apply**. Esc opens the manager. Installed mods remain available offline. Generating or updating one needs a connected authoring server.
+
+## Install on Windows x64
+
+Download the client and server ZIPs from the **same GitHub release**. One server can serve several trusted players. Extract the ZIPs into separate, writable folders on NTFS. Keep the directory structure intact.
+
+1. Install PowerShell 7.2+ on the hosting PC. For 3D modeling, install Blender 5.3 and Git for Windows. Add Blender to PATH or set `MODLAB_BLENDER` to its executable path. The first modeling setup fetches pinned libraries.
+2. Run `ModLab\ModLabManager.exe`. Open **Connection → Choose server folder**, select the extracted `ModLab-Server` directory and choose **Start private server**. Use **This PC only** unless you intend to share. The manager verifies the server files and connects to a separate library. Stop any other local ModLab host first.
+3. Under **AI on this PC**, check CLI availability or paste a provider key and choose **Save**. Saved keys load when you start this server again. Use **Replace** or **Remove** when jobs are idle. The manager remembers the folder. You decide when to start the server. Closing ModLab or choosing **Stop server** lets accepted jobs finish before shutdown.
+4. In **Create → Settings**, choose the provider, model and effort. Use **History → Update** to reuse prior work. For example, ask to keep the latest rules and restore the original v1 pieces.
+
+### Invite someone or connect to a friend
+
+To share, choose a trusted LAN or VPN adapter before starting. Keep TCP 48738 on the private network. Select **Copy new invite** and send it privately. It expires in 15 minutes and pairs one device. Use **Refresh devices** and **Revoke** to manage access.
+
+A guest needs only the client ZIP. Copy the invitation and use **Connection → Paste invite**. The client pins the host certificate and signing key. A paired device cannot manage its host's credentials.
+
+### Run a standalone server
+
+For an independent host, run `ModLab-Server\Start-Server.cmd`. Press Enter for this computer only, or type a private adapter name. Keep the console open. Use the invite file named by the console for client pairing. This mode stays running until you stop it.
+
+The host console accepts `invite`, `list`, `revoke DEVICE_ID` and `stop`. For an upgrade, finish jobs, stop the server and back up the entire server folder. Preserve `Data`, `private` and `publisher.der` together under the same Windows account. Extract the new release to a fresh folder and transfer the preserved state while the server is stopped. Choose the new folder in Connection. Never share these state folders or the contents of a configured server installation. Distribute the original ZIPs.
+
+## Configure authoring on the server
+
+| Provider | Host setup |
+| --- | --- |
+| Codex CLI | Sign in and make `codex.exe` available on PATH. |
+| Claude CLI | Sign in and make `claude.exe` available on PATH. |
+| OpenAI API | Save an OpenAI key in Connection or set `OPENAI_API_KEY` on the host. |
+| Claude API | Save an Anthropic key in Connection or set `ANTHROPIC_API_KEY` on the host. |
+
+Connection stores keys under `private` using Windows DPAPI and the server's identity. Moving to another PC or Windows account can require re-entry. Removing a saved key restores any environment setting. Restart after changing environment variables. CLI model discovery does not verify login. The selected provider receives job context, which can include source, earlier work and preview images. Paired players consume the host's provider quota. Only pair people you trust. Keep credentials off guest devices and out of prompts.
+
+The server discovers installed CLI models and configured API catalogs. Model discovery does not guarantee quota or access. The [OpenAI model list](https://developers.openai.com/api/reference/resources/models/methods/list) can omit effort information. Estimated settings are labeled. The [Anthropic model list](https://platform.claude.com/docs/en/api/models/list) can include capability flags. The [Claude CLI](https://code.claude.com/docs/en/cli-reference) can also supply model aliases. The server caches discovery for three minutes. Fast is shown when advertised. Research can be disabled.
+
+All authors use the same server tools for editing, Blender, compilation, preview, screening and review. Updates can request earlier saved work within the same owner's mod, including drafts and completed models omitted from a release. Restored assets still pass validation. Texture generation defaults to Codex for Codex jobs, OpenAI images for OpenAI API jobs and procedural materials for Claude. Set `MODLAB_TEXTURE_PROVIDER` to `codex`, `openai` or `procedural` to override this for all authors. Choosing a separate image service sends it texture subjects and can incur additional charges.
+
+## Build from source
+
+Use a short checkout path on Windows x64. Install Git for Windows, PowerShell 7.2+, the .NET 10 SDK with ASP.NET Core and Windows Desktop runtimes, Visual Studio C++ x64 build tools and a Windows SDK with DXC and FXC. Install Unity 6000.5.8f1 in the default Unity Hub editor directory with Windows build support. Activate the editor and make `unity run` available. Initial setup needs internet access for package restore, graphics dependencies and Blender libraries.
+
+From the repository root, run the following in PowerShell.
+
+```powershell
+pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.5.0
+.\ModLab.cmd
+```
+
+The script builds locally. It never pushes to GitHub. It creates a signing identity on a fresh checkout and writes both distribution ZIPs under `artifacts/Delivery`. Use a higher version on later builds. `ModLab Updates.cmd` provides verification and rollback. Keep `artifacts` private. It contains installation keys and locally authored mods as well as replaceable build output.
+
+The Unity project lives under [ModLab](ModLab). [Manager](Manager) owns the player UI, [Server](Server) coordinates jobs, [ModAI](ModAI) defines author contracts and [Sandbox](Sandbox) contains the native isolation and rendering bridges. Third-party dependencies retain their own terms and notices.
+
+## Continue development
+
+Read the [maintainer guide](AGENTS.md), [development handoff](DEVELOPMENT.md) and [modAI worker instructions](ModAI/Worker.md) before changing the project.

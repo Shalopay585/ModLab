@@ -1,0 +1,38 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision",
+    "gameplay",
+    "work",
+    "visual",
+    "scope",
+    "topics"
+  ],
+  "properties": {
+    "decision": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "deny"
+      ]
+    },
+    "gameplay": {
+      "type": "string"
+    },
+    "work": {
+      "type": "string"
+    },
+    "visual": {
+      "type": "boolean"
+    },
+    "scope": {
+      "type":"string",
+      "enum":["small","standard","complex","prototype"]
+    },
+    "topics": {
+      "type":"array",
+      "items":{"type":"string","enum":["movement","controller","spells","ui","models","level","lighting","materials","camera","compute","rays"]}
+    }
+  }
+}

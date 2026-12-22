@@ -1,0 +1,2 @@
+Side step
+Tap Q to dash to the right. Hold a movement key to keep moving after the dash.

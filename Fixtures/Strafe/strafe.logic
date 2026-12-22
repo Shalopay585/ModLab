@@ -1,0 +1,5 @@
+ML1
+on Q
+impulse right 10
+decay 28
+end

@@ -1,0 +1,11 @@
+{
+  "type":"object",
+  "additionalProperties":false,
+  "required":["mechanics","visuals","imagesViewed","sources"],
+  "properties":{
+    "mechanics":{"type":"string"},
+    "visuals":{"type":"string"},
+    "imagesViewed":{"type":"boolean"},
+    "sources":{"type":"array","items":{"type":"string"}}
+  }
+}

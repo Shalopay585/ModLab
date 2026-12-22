@@ -1,0 +1,14 @@
+{
+  "type":"object",
+  "additionalProperties":false,
+  "required":["decision","title","summary","members","uses","replaces","notes"],
+  "properties":{
+    "decision":{"type":"string","enum":["create","context","refuse"]},
+    "title":{"type":"string"},
+    "summary":{"type":"string"},
+    "members":{"type":"string"},
+    "uses":{"type":"array","items":{"type":"string"}},
+    "replaces":{"type":"array","items":{"type":"string"}},
+    "notes":{"type":"string"}
+  }
+}

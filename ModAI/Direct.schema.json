@@ -1,0 +1,178 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision",
+    "title",
+    "summary",
+    "implementation",
+    "changes",
+    "docs",
+    "uses",
+    "replaces",
+    "adds",
+    "files",
+    "sceneMode",
+    "spawn",
+    "models",
+    "art",
+    "baked",
+    "views",
+    "previewKey",
+    "previewDelay"
+  ],
+  "properties": {
+    "models":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["id","brief","parts","subjects"],"properties":{
+        "id":{"type":"string"},"brief":{"type":"string"},
+        "parts":{"type":"array","items":{"type":"string"}},
+        "subjects":{"type":"array","items":{"type":"string"}}
+      }}},
+    "decision": {
+      "type": "string",
+      "enum": [
+        "create",
+        "context",
+        "prototype",
+        "refuse"
+      ]
+    },
+    "title": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "implementation": {"type":"string"},
+    "changes": {"type":"string"},
+    "docs": {
+      "type": "string"
+    },
+    "uses": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "replaces": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "adds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sceneMode": {
+      "type": "string",
+      "enum": [
+        "global",
+        "add",
+        "replace"
+      ]
+    },
+    "spawn": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "art": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "prompt",
+          "shader",
+          "animated",
+          "resolution"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "shader": {
+            "type": "string"
+          },
+          "animated": {
+            "type": "boolean"
+          },
+          "resolution": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "baked": {
+      "type": "boolean"
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage",
+          "pixel",
+          "medium",
+          "field",
+          "divisor",
+          "trace",
+          "phases", "bounces", "extended", "size"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string",
+            "enum": [
+              "opaque",
+              "sky",
+              "transparent",
+              "hdr",
+              "post"
+            ]
+          },
+          "pixel": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "medium": {
+            "type": "string"
+          },
+          "divisor": {
+            "type": "integer"
+          },
+          "trace": {
+            "type": "boolean"
+          },
+          "phases": {"type":"integer"},
+          "bounces": {"type":"integer"},
+          "extended": {"type":"boolean"},
+          "size": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "previewKey": {
+      "type": "string"
+    },
+    "previewDelay": {
+      "type": "number"
+    }
+  }
+}

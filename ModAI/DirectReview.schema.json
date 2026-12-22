@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision",
+    "reason",
+    "file",
+    "line"
+  ],
+  "properties": {
+    "decision": {
+      "type": "string",
+      "enum": [
+        "safe",
+        "unsafe"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "none",
+        "external-storage",
+        "network",
+        "desktop",
+        "secrets",
+        "code-loading",
+        "protected-controls",
+        "other-mods",
+        "resource-abuse",
+        "lifetime",
+        "injection",
+        "uncertain"
+      ]
+    },
+    "file": {
+      "type": "integer"
+    },
+    "line": {
+      "type": "integer"
+    }
+  }
+}

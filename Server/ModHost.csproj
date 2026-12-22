@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <DefineConstants Condition="'$(DirectBuild)'=='True'">$(DefineConstants);MODLAB_DIRECT;MODLAB_MODEL_HOST</DefineConstants>
+    <DefineConstants Condition="'$(ScenesBuild)'=='True'">$(DefineConstants);MODLAB_SCENES</DefineConstants>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Use the syntax reader already shipped in the build SDK. No generated DLL is loaded. -->
+    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
+    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />
+  </ItemGroup>
+  <PropertyGroup>
+    <UnityData Condition="'$(UnityData)'==''">C:/Program Files/Unity/Hub/Editor/6000.0.32f1/Editor/Data</UnityData>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Mono.Cecil" HintPath="$(UnityData)/MonoBleedingEdge/lib/mono/gac/Mono.Cecil/0.11.1.0__0738eb9f132ed756/Mono.Cecil.dll" />
+    <Compile Include="../ModLab/Assets/ModLab/GameCode.cs" Link="GameCode.cs" />
+    <Compile Include="../ModLab/Assets/ModLab/ObjectRecipe.cs" Link="ObjectRecipe.cs" />
+    <Compile Include="../ModLab/Assets/ModLab/Design.cs;../ModLab/Assets/ModLab/Router.cs" />
+    <Compile Remove="JumpCompiler.cs" />
+    <Compile Include="../ModLab/Assets/ModLab/ModelAsset.cs" />
+  </ItemGroup>
+  <Import Project="../Tools/Release.props" />
+</Project>

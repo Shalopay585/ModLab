@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["decision", "title", "summary", "count", "body", "docs"],
+  "properties": {
+    "decision": { "type": "string", "enum": ["create", "refuse"] },
+    "title": { "type": "string" },
+    "summary": { "type": "string" },
+    "count": { "type": "integer" },
+    "body": { "type": "string" },
+    "docs": { "type": "string" }
+  }
+}

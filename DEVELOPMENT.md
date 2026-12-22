@@ -1,0 +1,47 @@
+# Continuing ModLab development
+
+Start with the [Windows setup and build instructions](README.md#build-from-source) and the [maintainer guide](AGENTS.md). Check out the repository into a short path such as `C:\src\ModLab`. Open that outer directory in your coding assistant and `C:\src\ModLab\ModLab` in Unity Hub. Use the editor version in [ProjectVersion.txt](ModLab/ProjectSettings/ProjectVersion.txt). The game ships as a Windows x64 standalone player with a separate WPF supervisor.
+
+## Find the right code
+
+| Area | Start here | What to follow |
+| --- | --- | --- |
+| Game | [Game index](ModLab/Docs/README.md) and [runtime](ModLab/Docs/Runtime.md) | Gameplay hooks, scene lifecycle, mod API and compatibility contracts |
+| Player and level | [Player modules](ModLab/Docs/PlayerModules.md) and [baking](ModLab/Docs/Baking.md) | Movement, props, persistent session, level lighting and editor preparation |
+| Manager | [Panel](Manager/Panel.xaml.cs), [Connection](Manager/Connection.cs), [Host](Manager/Host.cs) and [Library](Manager/Library.cs) | Job status, transfer, profile selection, offline cache, review and Apply |
+| Server | [Program](Server/Program.cs), [Sharing](Server/Sharing.cs), [PrivateKeys](Server/PrivateKeys.cs) | Identity checks, job admission, durable status, pairing and private server controls |
+| AI | [Providers](Server/Providers.cs), [Author](Server/Author.cs), [DirectAuthor](Server/DirectAuthor.cs) | Catalog discovery, model limits, structured responses and generation lifecycle |
+| Planning and repair | [Direction](Server/Direction.cs), [budget](Server/GenerationBudget.cs), [edits](Server/EditRecovery.cs), [revisions](Server/RevisionArchive.cs) | Creative brief, task limits, recovery and scoped history |
+| 3D and textures | [ModelAuthor](Server/ModelAuthor.cs), [TextureAuthor](Server/TextureAuthor.cs), [specialist guide](ModAI/Model.md) | Parallel artists, shared styling, reusable parts, geometry review and delivery |
+| Compiler and isolation | [Compiler](Compiler), [Sandbox](Sandbox) and [manager launcher](Manager/PrivateServer.cs) | Trusted setup, process isolation, compiled references, graphics and signed packages |
+| Distribution | [Publish](Tools/Publish.ps1), [client packaging](Tools/Package-Live.ps1), [server packaging](Tools/Package-Server.ps1) | Clean staging, game version, publisher identity, release validation and rollback |
+
+## Authoring contracts
+
+The [worker guide](ModAI/Worker.md) covers every job. [Direct](ModAI/Direct.md) defines the C# mod format, interaction design, graphics, editing and history access. [Gameplay](ModAI/Gameplay.md) and [Jump](ModAI/Jump.md) document narrower profiles. Keep the outputs aligned with the JSON schemas in [ModAI](ModAI). The server also constructs role-specific prompts and checks responses in code. Inspect the matching producer and consumer together.
+
+The [model guide](ModAI/Model.md) and [Blender helpers](ModAI/Forge.py) describe the shared techniques available to artists. [Library staging](Tools/Stage-ModelLibraries.ps1) fetches pinned dependencies. A new modeling feature needs matching review, validation, Unity import, delivery limits and editable recovery data. For UI work, follow the themed interaction and visual direction guidance in the Direct guide. Keep gameplay instructions separate from implementation details in review.
+
+A screened request can start modeling while gameplay is being authored. Jobs have independent budgets and cancellation. Preserve the owner’s selected revision when updating. Save the source, model recipes, notes and validation results in the mod’s private workspace. Never commit them to this repository.
+
+## Build, check and release
+
+1. Use the numbered build in the README. The first build creates a local publisher. It stages an isolated copy of the game, weaves gameplay routes, bakes lighting, builds the player and packages the two matching distributions. Later builds require a higher version. Use `-StageOnly` to defer switching an existing installation.
+2. Run `./Tools/ModLab.ps1 Verify`. Use `ModLab Updates.cmd` to inspect or roll back a local installation. Use `./Tools/Prune-History.ps1` to preview obsolete build outputs before deciding whether to remove them. Never delete the whole artifacts directory as routine cleanup.
+3. With the local server stopped, check the actual server archive using the matching release’s harness. For example, in PowerShell run the following from the root.
+
+   ```powershell
+   $version = '0.5.0'
+   & "./artifacts/App-$version/Checks/DirectChecks.exe" --check-private "./artifacts/Delivery/ModLab-Server-$version-Win64.zip"
+   ```
+
+   This checks an isolated loopback server, disposable credentials, restart, owner authentication, shutdown and tamper rejection. It does not test generation. For a provider change, verify a real request, review the delivered result, explicitly apply it and check offline reload. For network changes, also check a second device, revocation and interrupted transfers.
+4. Publish only the client and server ZIPs from the same successful build under one version tag. Record their SHA-256 hashes and build prerequisites. Keep the original ZIPs untouched. Never upload an installation that has already run.
+
+## Moving to another machine
+
+A fresh clone provides the sources, project settings, package pins, worker instructions, build tools and checks. It requires the external software in the README. Set up provider access on the new host. The source repository does not carry anyone’s generated mods, private workspaces, service identities or credentials.
+
+A clean build creates a new signing identity. Use its matching client and server together. For continuity of an existing installation, arrange a separate secure backup of that installation’s state and signing material. Preserve original publisher continuity separately when making official releases. Windows-protected API settings can require re-entry on the new machine. Keep those backups out of Git and release assets.
+
+This is an experimental runtime for trusted private networks. Mod assemblies can share state inside a player process. Treat that as a limitation when evaluating broader deployment.

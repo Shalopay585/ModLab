@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "verdict",
+    "observations"
+  ],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "accept",
+        "refine",
+        "critical"
+      ]
+    },
+    "observations": {
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+<linker>
+  <assembly fullname="Unity.ProBuilder" preserve="all"/>
+</linker>

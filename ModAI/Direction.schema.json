@@ -1,0 +1,18 @@
+{
+  "type":"object",
+  "additionalProperties":false,
+  "required":["concept","play","look","checks","subjects","models"],
+  "properties":{
+    "concept":{"type":"string"},
+    "play":{"type":"string"},
+    "look":{"type":"string"},
+    "checks":{"type":"string"},
+    "subjects":{"type":"array","items":{"type":"string"}},
+    "models":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["id","brief","parts","subjects"],"properties":{
+        "id":{"type":"string"},"brief":{"type":"string"},
+        "parts":{"type":"array","items":{"type":"string"}},
+        "subjects":{"type":"array","items":{"type":"string"}}
+      }}}
+  }
+}

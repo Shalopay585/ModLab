@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup Condition="'$(ModLabRelease)' != ''">
+    <Version>$(ModLabRelease)</Version>
+    <DefineConstants>$(DefineConstants);MODLAB_VERSIONED</DefineConstants>
+  </PropertyGroup>
+</Project>

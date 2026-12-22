@@ -1,0 +1,22 @@
+{
+  "type":"object",
+  "additionalProperties":false,
+  "required":["decision","summary","edits"],
+  "properties":{
+    "decision":{"type":"string","enum":["edit","context","refuse"]},
+    "summary":{"type":"string"},
+    "edits":{
+      "type":"array",
+      "items":{
+        "type":"object",
+        "additionalProperties":false,
+        "required":["part","find","text"],
+        "properties":{
+          "part":{"type":"string"},
+          "find":{"type":"string"},
+          "text":{"type":"string"}
+        }
+      }
+    }
+  }
+}
