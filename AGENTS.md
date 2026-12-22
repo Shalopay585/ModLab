@@ -21,6 +21,8 @@ These instructions are for people and coding assistants maintaining ModLab. Keep
 
 ## Verify and hand off
 
+- For commits with work by Codex, keep the human author identity and add the Git trailer `Co-authored-by: Codex <codex@openai.com>` after a blank line in the commit message.
+
 - Use targeted compilation, static checks and isolated service checks. Keep existing installations usable. Separate actual AI results from simulations, and report which checks still require gameplay, a real provider, another device or particular hardware.
 - Update the appropriate guide when behavior, architecture or tooling changes. Review the staged paths and run `git diff --cached --check`. Commit coherent changes. Keep releases separate from source commits and get the maintainer's approval before external publication.
 - Leave a short handoff covering the change, evidence, remaining limitations and next reproducible check. Future contributors must be able to continue from this checkout without a private conversation or a copy of anyone’s credentials.

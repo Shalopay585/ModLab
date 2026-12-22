@@ -4,7 +4,7 @@ A Windows tabletop and gameplay sandbox built with Unity. Describe a change in *
 
 ## Install on Windows x64
 
-Download the client and server ZIPs from the **same GitHub release**. One server can serve several trusted players. Extract the ZIPs into separate, writable folders on NTFS. Keep the directory structure intact.
+Download the client and server ZIPs from the [same GitHub release](https://github.com/Shalopay585/ModLab/releases/latest). One server can serve several trusted players. Extract the ZIPs into separate, writable folders on NTFS. Keep the directory structure intact.
 
 1. Install PowerShell 7.2+ on the hosting PC. For 3D modeling, install Blender 5.3 and Git for Windows. Add Blender to PATH or set `MODLAB_BLENDER` to its executable path. The first modeling setup fetches pinned libraries.
 2. Run `ModLab\ModLabManager.exe`. Open **Connection → Choose server folder**, select the extracted `ModLab-Server` directory and choose **Start private server**. Use **This PC only** unless you intend to share. The manager verifies the server files and connects to a separate library. Stop any other local ModLab host first.
