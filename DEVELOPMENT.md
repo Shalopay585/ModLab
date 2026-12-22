@@ -24,6 +24,8 @@ The [model guide](ModAI/Model.md) and [Blender helpers](ModAI/Forge.py) describe
 
 The [0.7.0 roadmap](ROADMAP-0.7.0.md) tracks generation changes and the manual acceptance run. Keep pinned library revisions in sync between development staging and [portable setup](Server/Portable.cs). Release tooling still uses PowerShell 7.2 or newer. The installed host uses its own .NET runtime and starts through the signed file manifest in Connection or directly through `Start-Server.cmd`.
 
+The manager and server share [Codex CLI discovery](Server/CodexCli.cs). To reproduce the 0.7.0 detection failure, install Codex Desktop without a separate CLI on PATH and open ModLab from Explorer. In Connection, look for Codex CLI under AI on this PC. The private archive check exercises detection without a PATH entry, across a stale package path and after server restart when Desktop is registered. Verify the live model list separately with a signed-in account.
+
 [TeamAuthor](Server/TeamAuthor.cs) assembles partial ModEntry classes against a typed plan. Four independent developer slots are separate from ten artist slots. [Forge](ModAI/Forge.py) supplies tested construction tools. Shared functions remain local to one job and expand into the reviewed recipe. [Activity](Manager/Activity.cs) renders live and saved timelines from the same recorded intervals.
 
 Run the staged host with `--check-iteration` for local scheduling, merge and rollback checks. The optional `--check-authors` uses live Codex quota to exercise a small team creation through independent review and isolated compilation without running the game.

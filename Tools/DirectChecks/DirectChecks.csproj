@@ -12,6 +12,7 @@
     <EmbeddedResource Include="$(Publisher)" LogicalName="Publisher" />
     <EmbeddedResource Include="$(Direct)/version.txt" LogicalName="Version" />
     <Compile Include="../../Manager/PrivateServer.cs" Condition="'$(CheckLocal)'=='True'" />
+    <Compile Include="../../Server/CodexCli.cs" Condition="'$(CheckLocal)'=='True'" />
     <Compile Include="../../Manager/Library.cs;../../Manager/Host.cs;../../Server/LocalProof.cs" />
     <Compile Include="$(Game)/Wire.cs;$(Direct)/GeneratedRoutes.cs" />
     <Compile Include="$(Game)/ModelAsset.cs" />

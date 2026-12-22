@@ -24,6 +24,7 @@
     <Compile Remove="Checks.cs" Condition="('$(LabBuild)'=='Nova' or '$(LabBuild)'=='Tide' or '$(LabBuild)'=='Surge' or '$(LabBuild)'=='Prism' or '$(LabBuild)'=='Delta' or '$(LabBuild)'=='Aurora')" />
     <EmbeddedResource Include="../artifacts/$(LabFolder)/WideView.txt" LogicalName="WideView" Condition="'$(LabBuild)'!='Nova' and '$(LabBuild)'!='Tide' and '$(LabBuild)'!='Surge' and '$(LabBuild)'!='Prism' and '$(LabBuild)'!='Delta' and '$(LabBuild)'!='Aurora'" />
     <Compile Include="../Server/LocalProof.cs" Condition="'$(DirectBuild)'=='True'" />
+    <Compile Include="../Server/CodexCli.cs" Condition="'$(ModLabRelease)'!=''" />
     <Compile Include="$(Game)/Wire.cs;../artifacts/$(LabFolder)/GeneratedRoutes.cs" />
     <Compile Include="$(Game)/ModelAsset.cs" />
     <Compile Include="$(Game)/Design.cs;$(Game)/GameCode.cs;$(Game)/ObjectRecipe.cs;$(Game)/Router.cs;$(Game)/PeerLink.cs;$(Game)/Fixture.cs" />

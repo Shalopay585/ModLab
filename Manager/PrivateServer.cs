@@ -109,6 +109,7 @@ internal sealed class PrivateServer : IDisposable
         if(expected.Count!=0) throw new InvalidDataException("Incomplete server folder. Extract the entire ZIP.");
     }
     public static string Find(string name) {
+        if(name=="codex")return CodexCli.FindInstalled();
         foreach(var item in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')) {
             var dir=item.Trim(' ','"');
             if(Path.IsPathFullyQualified(dir) && !dir.StartsWith(@"\\") && File.Exists(Path.Combine(dir,name+".exe")))

@@ -68,6 +68,19 @@ static class PrivateServerChecks
         var prefix=Path.Combine(scratch.FullName,"ModLab-Server");
         try {
             ZipFile.ExtractToDirectory(zip,scratch.FullName);
+            // Simulate launching the manager from Explorer, outside Codex Desktop.
+            // The check runs in a disposable process and never changes the user PATH.
+            var desktop=CodexCli.Desktop();
+            if(desktop!=null) {
+                Environment.SetEnvironmentVariable("PATH",Environment.SystemDirectory);
+                var config=Path.Combine(scratch.FullName,"missing-cli.txt");
+                if(PrivateServer.Find("codex")!=desktop || CodexCli.Resolve(config)!=desktop)
+                    throw new Exception("Registered Codex Desktop was not discovered.");
+                File.WriteAllText(config,Path.Combine(scratch.FullName,
+                    "OpenAI.Codex_0.0.0.0_x64__2p2nqsd0c76g0","app","resources","codex.exe"));
+                if(CodexCli.Resolve(config)!=desktop)throw new Exception("Stale Codex package path.");
+                Console.WriteLine("PASS  Codex Desktop without PATH or saved configuration and after a package update.");
+            } else Console.WriteLine("SKIP  No registered Codex Desktop installation.");
             // Reuse the build's pinned dependencies instead of downloading them during the check.
             var modules=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../Host/author/modules.zip"));
             if(File.Exists(modules))File.Copy(modules,Path.Combine(prefix,"Host/author/modules.zip"));
@@ -84,6 +97,8 @@ static class PrivateServerChecks
                 }
                 try {
                     await Expect(pass==0?"empty/empty":"saved/saved");
+                    if(desktop!=null && File.ReadAllText(Path.Combine(prefix,"Host","author","cli.txt"))!=desktop)
+                        throw new Exception("Server setup did not discover the same Codex as the manager.");
                     using var host=Host.OpenPrivate(prefix,Path.Combine(scratch.FullName,"profile"));
                     await host.Poll();
                     if(!host.Online || !host.Private || host.Remote || control.Address!="127.0.0.1" ||

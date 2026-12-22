@@ -27,7 +27,7 @@ The host console also accepts `list`, `revoke DEVICE_ID` and `stop`. For an upgr
 
 | Provider | Host setup |
 | --- | --- |
-| Codex CLI | Sign in and make `codex.exe` available on PATH. |
+| Codex CLI | Sign in to Codex Desktop for Windows or make a signed-in `codex.exe` available on PATH. ModLab detects the registered desktop app even when launched from Explorer. |
 | Claude CLI | Sign in and make `claude.exe` available on PATH. |
 | OpenAI API | Save an OpenAI key in Connection or set `OPENAI_API_KEY` on the host. |
 | Claude API | Save an Anthropic key in Connection or set `ANTHROPIC_API_KEY` on the host. |

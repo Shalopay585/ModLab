@@ -56,7 +56,8 @@ static class Portable
         File.WriteAllBytes(pub,rsa.ExportSubjectPublicKeyInfo());
         foreach(var app in new[]{"codex","claude"}) {
             var file=Path.Combine(AuthorDir,(app=="codex"?"cli":app)+".txt");
-            if(Find(app) is string exe) File.WriteAllText(file,exe);
+            var exe=app=="codex"?CodexCli.FindInstalled():Find(app);
+            if(exe!=null) File.WriteAllText(file,exe);
             else File.Delete(file);
         }
     }
