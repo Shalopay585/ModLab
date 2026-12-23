@@ -310,18 +310,23 @@ internal sealed class Host : IDisposable
                         throw new InvalidDataException("Unexpected revision.");
                     return package.Metadata();
                 },token);
-                if(meta.coverHash is {Length:64}) {
+                async Task FetchImage(string part,string hash,string path,CancellationToken limit) {
                     try {
-                        using var optional=CancellationTokenSource.CreateLinkedTokenSource(token);
-                        optional.CancelAfter(TimeSpan.FromSeconds(5));
-                        using var art=await http.GetAsync(uri+"cover",HttpCompletionOption.ResponseHeadersRead,optional.Token);
+                        using var art=await http.GetAsync(uri+part,HttpCompletionOption.ResponseHeadersRead,limit);
                         if(art.IsSuccessStatusCode && art.Content.Headers.ContentLength is >32 and <=6291456) {
-                            await art.Content.LoadIntoBufferAsync(6291456,optional.Token);
-                            var png=await art.Content.ReadAsByteArrayAsync(optional.Token);
-                            if(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png))==meta.coverHash)
-                                await File.WriteAllBytesAsync(Library.Cover(job.Id),png,optional.Token);
+                            await art.Content.LoadIntoBufferAsync(6291456,limit);
+                            var png=await art.Content.ReadAsByteArrayAsync(limit);
+                            if(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(png))==hash)
+                                await File.WriteAllBytesAsync(path,png,limit);
                         }
                     } catch(Exception) when(!token.IsCancellationRequested) { /* Optional art never blocks delivery. */ }
+                }
+                if(meta.coverHash is {Length:64}) {
+                    using var optional=CancellationTokenSource.CreateLinkedTokenSource(token);
+                    optional.CancelAfter(TimeSpan.FromSeconds(5));
+                    var images=(meta.gallery??[]).Select((hash,i)=>FetchImage("frame"+i,hash,Library.Frame(job.Id,i),optional.Token)).ToList();
+                    images.Add(FetchImage("cover",meta.coverHash,Library.Cover(job.Id),optional.Token));
+                    await Task.WhenAll(images);
                 }
                 Report(new(size,size,"Saving offline"));
                 var staged=await Task.Run(()=>Library.Stage(package),token);

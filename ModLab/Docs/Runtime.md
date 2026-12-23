@@ -160,6 +160,12 @@ Spellbook maps 1 to Fireball, 2 to Ice projectile and 3 to Telekinesis. Select a
 
 Esc opens the protected game overlay. An accepted job resumes play. The status strip tracks concurrent jobs. Create keeps a separate card for each active request and review. Cancel individual jobs or inspect their activity without losing other results. History retains outcomes. Review a verified package or previous revision before activation. Up to eight compatible mods can run in each scene. A matching replacement or a replacement of a declared dependency blocks activation. Profile switches, recoverable Trash and offline startup retain local packages and history. The in-game command channel receives only a verified set, pause, resume or disable. All profile, job and library decisions belong to the protected controls.
 
+## Live settings
+
+Direct scripts can declare up to 32 stable options with constant literal arguments. Read them from the active GameMod instance during gameplay. Install starts with defaults. The supervisor sends compatible local changes on Resume, so avoid caching initial values. Example calls include `Tune("speed|Speed|8|1|25|m/s")`, `Switch("trail|Trail|1")`, `Tint("fog|Fog|55AAFF")` and `Choice("mode|Mode|A|A|B")`. Numbers use invariant decimal notation and colors use six RGB hex digits. Use a short alphanumeric ID per option and a clear player label.
+
+Use `Pressed("dash|Dash|G")` for a key edge and `Held("dash|Dash|G")` for sustained input. Both read the same binding. Letters, digits named Digit0 through Digit9, Space, Tab, Enter, arrows, Shift, Ctrl and five mouse buttons are supported. Esc, F12 and Alt are reserved. On disable, the instance and all option values retire together. Check a live change, a rebound key and reset without resetting the level.
+
 ## Direct Unity scripts in the supervised player
 
 The Direct build uses API 6 with a 256 MiB encoded revision limit and a 384 MiB aggregate package budget. A revision can declare up to ten distinct reusable model assets. There is no fixed mod count. Each compiled plugin has its own entry and lifecycle. Multiple readers can share a file. A replacement owns the whole file, including all methods. Declare indirect uses too. Changing the active Direct set stages a fresh level and reinstalls active plugins, which can reset mod-local state. Editor sessions exclude this loader.

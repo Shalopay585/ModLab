@@ -35,10 +35,12 @@ namespace ModLab
     internal sealed class Manifest
     {
         public string id, address, platform, bundleHash, logicHash, coverHash;
+        public string[] settings=null, gallery=null;
         public string title, summary, series, parent, game, implementation, changes;
         // These earlier signed Direct ABIs retain this build's binary contracts.
         public bool CompatibleWith(string version)=>game==version || (Direct &&
-            (game=="16FF7AAED0E94EAB8EEF1E5A9F41877CD4D368B3A0F0B40BB9C8D27B4B3C6173" ||
+            (game=="24B486B5B615D3CEBB3908590CB59964A528205B5354EF3800738E59EC7B7414" ||
+             game=="16FF7AAED0E94EAB8EEF1E5A9F41877CD4D368B3A0F0B40BB9C8D27B4B3C6173" ||
              game=="A5DB5D52FB2863C388B09D72555C86C9ABBB39DB232808FDBBFA7E81A76D6292" ||
              game=="449EEE8905AA4EE23AB77D9FBEFCA54A2E2935BF3CEEAC319C36CAF519B62C95" ||
              game=="64E3C5CF8846475682370FD75B62F8450BE9D4F9451CB18782179B853FFACEFA" ||
@@ -124,6 +126,9 @@ namespace ModLab
 
         public void ValidateCode(string jobId=null)
         {
+            Option.Parse(settings);
+            if(gallery!=null && (gallery.Length>8 || gallery.Any(s=>s==null || s.Length!=64 || !s.All(Uri.IsHexDigit))))
+                throw new InvalidDataException("Invalid revision gallery.");
             if (id==null || !id.StartsWith("logic.",StringComparison.Ordinal) || !Guid.TryParseExact(id.Substring(6),"N",out var key) ||
                 (jobId!=null && key!=Guid.Parse(jobId)) || address!=id+"/v1/gameplay" || revision<1 || (series!=null && series.Length!=0 && !Guid.TryParseExact(series,"N",out _)) ||
 #if MODLAB_DIRECT

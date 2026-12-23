@@ -263,8 +263,10 @@ static partial class Author
             Check(schema.RootElement.GetProperty("properties").GetProperty("verdict").GetProperty("enum")
                 .EnumerateArray().Select(x=>x.GetString()).SequenceEqual(["accept","refine","critical"]),
                 "visual verdicts separate critical defects from optional improvements");
-        using var early=new AttemptBudget(job with {Started=job.Started-DesignWindow},default);
-        Check(DesignWindow==TimeSpan.FromMinutes(30) && early.DesignToken.IsCancellationRequested && !early.CanImprove,
+        using var early=new AttemptBudget(job with {Started=job.Started-DesignWindow(job.Ambition)},default);
+        Check(DesignWindow("low").TotalMinutes==10 && DesignWindow("mid").TotalMinutes==20 &&
+            DesignWindow("high").TotalMinutes==30,"ambition scales design deadlines");
+        Check(DesignWindow(job.Ambition)==TimeSpan.FromMinutes(30) && early.DesignToken.IsCancellationRequested && !early.CanImprove,
             "30 minutes from acceptance preempts design even before the first draft");
         try {
             Images(new(),[new MaterialSource("stone","",false,256)],[],null,_=>{},default,"",null,early.DesignToken)
@@ -284,7 +286,7 @@ static partial class Author
             try {b.Begin();throw new Exception("Extra pass permitted.");} catch(InvalidDataException) {}
         }
         using var stop=new CancellationTokenSource();
-        using var ticking=new AttemptBudget(job with {Started=DateTimeOffset.UtcNow-DesignWindow+TimeSpan.FromMilliseconds(100)},stop.Token);
+        using var ticking=new AttemptBudget(job with {Started=DateTimeOffset.UtcNow-DesignWindow(job.Ambition)+TimeSpan.FromMilliseconds(100)},stop.Token);
         Check(ticking.Begin()==new Pass(false,1) && ticking.DesignToken.WaitHandle.WaitOne(3000) &&
             !stop.IsCancellationRequested && !ticking.CanImprove && ticking.Begin()==new Pass(true,1),
             "deadline interrupts ongoing design without cancelling finishing or validation");

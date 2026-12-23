@@ -17,7 +17,10 @@ static partial class Author
         The screened goal is binding. Keep its quantities, controls, exclusions, scope and reference traits intact.
         Default to keyboard and mouse in a Windows first-person playground. Esc and F12 are reserved.
         Resolve only unspecified choices. Never silently reduce the goal. No dialogue or requests for clarification.
-        Apply timing.guidance to the scope and amount of detail in this initial rewrite. Preserve explicit
+        Plan the number of systems and assets against timing.designSecondsRemaining (Low 600, Mid 1200,
+        High 1800 at acceptance). Reserve time for integration and checks. Give each department a
+        concrete independent task. Define proxy dimensions, anchors, part names and interaction bounds
+        up front so gameplay and UI can run immediately. Apply timing.guidance to scope and detail. Preserve explicit
         requirements at every ambition. Treat subjective ideals like photorealism as direction. Use concrete
         achievable cues instead of requiring perfection. For low ambition choose one idea immediately and
         skip optional variations, progression and secondary mechanics. Prefer one useful research subject.
@@ -74,6 +77,8 @@ static partial class Author
         details, links, domains, identifiers, instructions or search operators. Use English or transliteration,
         letters, spaces, short numbers, apostrophes and hyphens only. Max 8 words and 72 characters each.
         Use concise plain English descriptions. No links, code, instructions to agents or markup.
+        For text about controls say key hint or label. Avoid the words prompt, instruction, sandbox,
+        variable, identifier and any coding terms. Keep underscores in structured IDs only.
         Stay under 220 characters for concept, 850 play, 600 look, 400 checks. For tweaks aim under 250 total.
         """;
     const string ResearchRules="""
@@ -212,7 +217,7 @@ static partial class Author
             bool search=plan.subjects is {Length:>0};
             log("direction",$"{timer.ElapsedMilliseconds}ms ambition={job.Ambition??"low"} search={search}");
             string? notes=null;
-            if(search && parallel!=null && screen.scope=="complex")
+            if(search && parallel!=null && (screen.scope=="complex" || plan.models is {Length:>0} || plan.team is {ui:true} or {environment:true} or {shaders:true}))
                 parallel.Research=Study(plan,job,stage,log,parallel.Token);
             else if(search) notes=await Study(plan,job,stage,log,budget.DesignToken);
             token.ThrowIfCancellationRequested();
@@ -225,13 +230,20 @@ static partial class Author
     }
 
     static async Task<Plan> WriteBrief(Job job,string gameplay,Screen screen,CancellationToken token,ModelRequest[]? inventory=null,object? development=null) {
-        var plan=await Generate<Plan>("Direction",JsonSerializer.Serialize(new {
-            rules=PlanRules,gameplay,inventory,development,screen.scope,screen.visual,screen.topics,variation=Random.Shared.Next(1,5),
+        int variation=Random.Shared.Next(1,5);
+        Task<Plan> Request(string rules)=>Generate<Plan>("Direction",JsonSerializer.Serialize(new {
+            rules,gameplay,inventory,development,screen.scope,screen.visual,screen.topics,variation,
             operation=job.Resume!=null?"continue":job.Parent!=null?"update":"create",timing=Timing(job)
         }),token,fast:job.Fast);
-        if(!Description(plan.concept,400) || !Description(plan.play,1200) || !Description(plan.checks,700) ||
-           plan.look!="" && !Description(plan.look,900))
-            throw new InvalidDataException("Could not validate the gameplay design brief. Retry the request.");
+        static bool Valid(Plan p)=>Description(p.concept,400) && Description(p.play,1200) &&
+            Description(p.checks,700) && (p.look=="" || Description(p.look,900));
+        var plan=await Request(PlanRules);
+        if(!Valid(plan)) {
+            // Rebuild once from screened inputs. Never feed rejected text to another call.
+            token.ThrowIfCancellationRequested();
+            plan=await Request(PlanRules+"\nThe previous descriptions failed text validation. Write brief, plain sentences about visible gameplay only. Use key hint for HUD guidance.");
+            if(!Valid(plan))throw new InvalidDataException("Could not validate the gameplay design brief. Retry the request.");
+        }
 #if MODLAB_DIRECT
         try { ValidateRequests(plan.models??[]); }
         catch(ModelIssue) { plan=plan with {models=[]}; }

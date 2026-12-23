@@ -264,6 +264,24 @@ if(args is ["--benchmark"] or ["--benchmark-update",_]) {
     throw new TimeoutException("Benchmark exceeded one hour.");
 }
 if(args is ["--check-release"]) {
+    var controls=Option.Parse(["Tune|rate|Speed|4|1|9|m/s","Binding|dash|Dash|G","Choice|m|Style|A|A|B","Switch|fx|FX|1","Tint|glow|Glow|AACCFF"]);
+    if(!controls[0].Valid("3.5") || controls[0].Valid("NaN") || controls[0].Valid("10") || controls[1].Valid("Escape") ||
+       controls[1].Valid("F12") || !controls[1].Valid("MouseRight") || controls[2].Valid("C") || controls[3].Valid("2") ||
+       controls[4].Valid("abcdefg"))throw new InvalidDataException("Invalid setting admitted");
+    try {Option.Parse(["Binding|key|Dash|G","Switch|key|FX|1"]);throw new Exception("Duplicate admitted");}
+    catch(InvalidDataException) {}
+    var familyId=Guid.NewGuid();
+    var prefs=new Library();
+    prefs.TuningValues[Library.SettingKey(familyId,controls[0])]="7";
+    prefs=System.Text.Json.JsonSerializer.Deserialize<Library>(System.Text.Json.JsonSerializer.Serialize(prefs,Library.Format),Library.Format);
+    if(prefs.Setting(familyId,controls[0])!="7" || prefs.Setting(Guid.NewGuid(),controls[0])!="4" ||
+        prefs.Setting(familyId,Option.Parse(["Tune|rate|Speed|3|1|5"])[0])!="3")throw new Exception("Bad setting migration");
+    using(var wire=new MemoryStream()) {
+        var payload=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Tuning{changes=[new Adjustment{family=familyId.ToString("N"),id="rate",value="7"}]},Library.Format);
+        Wire.Send(wire,1,Operation.Resume,"",payload);
+        if(Wire.Read(wire,0,out _,out var received)!=Operation.Resume || !received.SequenceEqual(payload))throw new Exception("Settings wire mismatch");
+    }
+    Console.WriteLine("PASS  Mod settings, protected keys, profile persistence, migration and resume transport.");
     foreach(var (minutes,level) in new[]{(5,"low"),(10,"mid"),(15,"high")}) {
         var saved=System.Text.Json.JsonSerializer.Deserialize<Library>("{\"minutes\":"+minutes+"}",Library.Format);
         var json=System.Text.Json.JsonSerializer.Serialize(saved,Library.Format);

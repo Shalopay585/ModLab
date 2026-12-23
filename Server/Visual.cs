@@ -153,8 +153,9 @@ static partial class Author
                 features outside the view merely because they are not shown. If finishing, check only for
                 critical defects and accept any working result. Otherwise request refine for specific feasible
                 improvements to a working result. Accept a strong result or one with no useful next improvement.
-                Never require a screen-space HUD, menu, overlay or GUI text to be visible. These frames capture
-                camera color only. Report such elements as unobserved. Do not request a world-space substitute.
+                Inspect any visible Canvas HUD, buttons, layout, clipping, state changes and legibility.
+                IMGUI and some overlays can be absent. Mark unseen UI unverified. A sampled binding
+                proves input was read, not that the intended result happened. Compare the three frames.
                 Multiple letters mean consecutive controls held for 18 ticks with six ticks released at 30 Hz.
                 Report each planned check as passed, failed or unverified, with observed evidence. A missing
                 transition is unverified. Inspect pose continuity, travel direction, attachment alignment,

@@ -49,6 +49,8 @@ namespace ModLab
 
         IEnumerator Study(Camera camera,RenderTexture target,Keyboard keyboard,Mouse mouse,bool temporal,int action,int delay) {
             var pixels=new Texture2D(Width,Height,TextureFormat.RGB24,false);
+            bool canvasSeen=false;
+            GameMod.ActionObserved=false;
             using(var output=new FileStream(Path.Combine(OfflineCursor.Scratch,"frames.rgb"),FileMode.Open,FileAccess.Write,FileShare.ReadWrite)) {
 #if MODLAB_SAMPLING_CHECK
                 // Dedicated DirectChecks preview only. Three consecutive frames after warm-up.
@@ -83,6 +85,20 @@ namespace ModLab
                     // Warm up the render graph before each sample without drawing every simulation tick.
                     if(!temporal && (tick<9 || (tick>11 && tick<delay+10) || (tick>delay+12 && tick<delay+32))) continue;
                     if(tick>=delay+32 && action==0) camera.transform.localRotation=Quaternion.Euler(-19,25,0);
+                    // Only the isolated preview has a private render target. Overlay canvases
+                    // normally bypass it. Include them in the same three sampled frames.
+                    if(tick==11 || tick==delay+12 || tick==delay+34) {
+                        foreach(var canvas in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsSortMode.None)) {
+                            if(!canvas.isRootCanvas || !canvas.isActiveAndEnabled)continue;
+                            if(canvas.renderMode==RenderMode.ScreenSpaceOverlay) {
+                                canvas.renderMode=RenderMode.ScreenSpaceCamera;
+                                canvas.worldCamera=camera;
+                                canvas.planeDistance=camera.nearClipPlane+.01f;
+                            }
+                            if(canvas.worldCamera==camera)canvasSeen=true;
+                        }
+                        Canvas.ForceUpdateCanvases();
+                    }
                     // Batch players can skip automatic camera rendering entirely.
                     // Submit the same URP camera stack for temporal and depth-aware effects.
                     UnityEngine.Rendering.RenderPipeline.SubmitRenderRequest(camera,
@@ -103,6 +119,8 @@ namespace ModLab
                 // Report only bounded feature bits from the trusted view, never player logs.
                 int flags=ViewPass.reconstructionEvidence;
                 if(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D12)flags|=8;
+                if(canvasSeen)flags|=32;
+                if(GameMod.ActionObserved)flags|=64;
                 if(flags!=0)output.WriteByte((byte)flags);
                 output.Flush();
             }

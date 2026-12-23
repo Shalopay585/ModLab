@@ -149,6 +149,10 @@ namespace ModLab
                         Cursor.visible=true;
                         break;
                     case Operation.Resume:
+#if MODLAB_DIRECT && !UNITY_EDITOR
+                        var tuning=bytes.Length==0?new Tuning():JsonUtility.FromJson<Tuning>(System.Text.Encoding.UTF8.GetString(bytes));
+                        GameMod.Active?.Configure(tuning.changes??Array.Empty<Adjustment>());
+#endif
                         open=false;
                         Time.timeScale=1;
                         Cursor.visible=false;

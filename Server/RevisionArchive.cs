@@ -17,7 +17,7 @@ static partial class Author
         static bool Safe(string path)=> File.Exists(path) && Ordinary(path);
         static bool Folder(string path)=>Directory.Exists(path) && Ordinary(path);
         public RevisionArchive(Job job,Job[] family,string store,string goal) {
-            if(job.Parent==null) return;
+            if(job.Parent==null && job.Resume==null) return;
             var entries=new List<string>();
             void Add(string path,string label) {
                 if(!Safe(path) || new FileInfo(path).Length is not (>0 and <=8000000)) return;
@@ -62,7 +62,7 @@ static partial class Author
                     if(Folder(docs)) Add(Path.Combine(docs,"README.md"),label+" notes");
                 }
                 foreach(string file in Directory.EnumerateFiles(dir).Where(f=>Regex.IsMatch(Path.GetFileName(f),
-                    @"^(checkpoint\.json|failed-polish-\d+\.json|attempts\.jsonl)$")))
+                    @"^(checkpoint\.json|unit-[A-Za-z]+-[A-Fa-f0-9]+\.json|failed-polish-\d+\.json|attempts\.jsonl)$")))
                     Add(file,label+" "+Path.GetFileName(file));
                 foreach(var file in Directory.EnumerateFiles(dir,"texture-*.png").Where(Safe))
                     tiles.TryAdd(Path.GetFileName(file),file);

@@ -8,6 +8,7 @@
     <AppHostRelativeDotNet>runtime</AppHostRelativeDotNet>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../ModLab/Assets/ModLab/Wire.cs" />
     <None Update="Surface.hlsl;View.hlsl;Stream.hlsl;RTXPTField.hlsl;RtxScene.hlsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />

@@ -16,6 +16,44 @@ namespace ModLab
         internal static DirectGroup Active;
         internal static GameMod Route(string hook) => Active?.Find(hook);
         internal string Family;
+        internal static bool ActionObserved;
+        readonly Dictionary<string,string> values=new Dictionary<string,string>();
+        Option[] options;
+        internal void InitOptions(string[] raw) {
+            options=Option.Parse(raw);
+            Configure(Array.Empty<Adjustment>());
+        }
+        internal void Configure(Adjustment[] changes) {
+            foreach(var o in options) {
+                var change=Array.Find(changes,c=>c.family==Family && c.id==o.Id);
+                values[o.Kind+"|"+o.Literal]=change!=null && o.Valid(change.value)?change.value:o.Default;
+            }
+        }
+        public float Tune(string descriptor)=>float.Parse(values["Tune|"+descriptor],System.Globalization.CultureInfo.InvariantCulture);
+        public bool Switch(string descriptor)=>values["Switch|"+descriptor]=="1";
+        public string Choice(string descriptor)=>values["Choice|"+descriptor];
+        public Color Tint(string descriptor) {
+            ColorUtility.TryParseHtmlString("#"+values["Tint|"+descriptor],out var color);
+            return color;
+        }
+        public bool Pressed(string descriptor)=>Bound(descriptor,true);
+        public bool Held(string descriptor)=>Bound(descriptor,false);
+        bool Bound(string descriptor,bool edge) {
+            var key=values["Binding|"+descriptor];
+            var mouse=UnityEngine.InputSystem.Mouse.current;
+            UnityEngine.InputSystem.Controls.ButtonControl button;
+            switch(key) {
+                case "MouseLeft": button=mouse?.leftButton;break;
+                case "MouseRight": button=mouse?.rightButton;break;
+                case "MouseMiddle": button=mouse?.middleButton;break;
+                case "MouseBack": button=mouse?.backButton;break;
+                case "MouseForward": button=mouse?.forwardButton;break;
+                default: button=UnityEngine.InputSystem.Keyboard.current?[Enum.Parse<UnityEngine.InputSystem.Key>(key)];break;
+            }
+            bool active=button!=null && (edge?button.wasPressedThisFrame:button.isPressed);
+            if(active) ActionObserved=true;
+            return active;
+        }
         internal bool installing;
         internal readonly List<SpellExtension> spells=new List<SpellExtension>();
         internal readonly List<Func<string>> hud=new List<Func<string>>();
@@ -206,6 +244,9 @@ namespace ModLab
         internal void DrawHud(GameplayHud panel) {
             foreach(var item in instances) foreach(var text in item.Script.hud) panel.Line(text());
         }
+        internal void Configure(Adjustment[] changes) {
+            foreach(var item in instances)item.Script.Configure(changes);
+        }
         internal void Start()=>GameMod.Active=this;
         internal void Dispose() {
             if(GameMod.Active==this) GameMod.Active=null;
@@ -269,6 +310,7 @@ namespace ModLab
                 Script.Level=level;Script.View=eye.GetComponent<Camera>();Script.Player=eye.GetComponentInParent<CharacterController>(true);
                 Script.Surface=Script.Own(new Material(Resources.Load<Material>("LabSurface")));
                 Script.Family=data.Identity();
+                Script.InitOptions(data.settings);
                 for(int i=0;i<(data.modelIds?.Length??0);i++) {
                     string id=data.modelIds[i];
                     var template=ModelAsset.Load(data.modelData[i],id,root.transform,Script.Surface,

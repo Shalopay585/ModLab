@@ -9,16 +9,41 @@ static partial class Author
         readonly CancellationTokenSource stop=CancellationTokenSource.CreateLinkedTokenSource(deadline);
         public CancellationToken Token=>stop.Token;
         public Task<string?>? Research;
+        // Hold one immutable asset batch across the proxy correction and its independent
+        // review. Never start a second writer to the same model or texture cache.
+        public Task? Assets;
+        public async Task DrainAssets() {
+            var batch=Assets;
+            Assets=null;
+            if(batch==null)return;
+            try {await batch;}
+            catch {
+                if(batch.Exception?.Flatten().InnerExceptions.OfType<InvalidDataException>().FirstOrDefault() is {} denial)
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(denial).Throw();
+                throw;
+            }
+        }
         public Task<byte[]?> Cover=Task.FromResult<byte[]?>(null);
         public async ValueTask DisposeAsync() {
             using var cleanup=stop;
             stop.Cancel();
-            try {await Task.WhenAll(Cover,Research??Task.CompletedTask);}
+            try {await Task.WhenAll(Cover,Research??Task.CompletedTask,DrainAssets());}
             catch(OperationCanceledException) {}
         }
     }
 
 #if MODLAB_DIRECT
+    internal static string SavedWork(string work) {
+        try {
+            var saved=JsonSerializer.Deserialize<Checkpoint>(File.ReadAllText(Path.Combine(work,"checkpoint.json")));
+            int scripts=saved?.Draft?.files?.Length??Directory.GetFiles(work,"unit-*.json").Length;
+            string models=Path.Combine(work,"models");
+            int assets=Directory.Exists(models)?Directory.EnumerateDirectories(models).Count(d=>File.Exists(Path.Combine(d,"ready"))):0;
+            int tiles=Directory.GetFiles(work,"texture-*.png").Length;
+            return $"Saved work · {scripts} scripts, {assets} completed models, {tiles} textures in this attempt. Installed mods unchanged.";
+        } catch(Exception) {return "Saved work · No readable checkpoint in this attempt. Installed mods unchanged.";}
+    }
+
     static int Controls(string keys) {
         if(keys=="click") return 1;
         if(keys.Length>4 || keys.Any(c=>!char.IsAsciiLetter(c))) throw new InvalidDataException("Invalid input sequence.");

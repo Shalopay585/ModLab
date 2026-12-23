@@ -15,9 +15,9 @@ namespace ModLab;
 internal partial class Panel : Window
 {
     readonly DispatcherTimer timer=new() {Interval=TimeSpan.FromMilliseconds(25)};
-    readonly string[] pages={"Create","Installed Mods","History","Trash","Connection","Scenes","Generations"};
+    readonly string[] pages={"Create","Installed Mods","History","Trash","Connection","Scenes","Generations","Mod Settings"};
     readonly TextBlock composerLabel=new();
-    readonly Button[] nav=new Button[7];
+    readonly Button[] nav=new Button[8];
     Package reviewedCopy;
     Manifest reviewedMeta;
     readonly TextBox prompt=new() {
@@ -71,6 +71,7 @@ internal partial class Panel : Window
         if(screen=="--preview-inspector") {page=previousPage=1;inspecting=Lib.Review;}
         if(screen=="--preview-live") {page=6;tracking=Lib.History.FirstOrDefault()?.Id;}
         if(screen=="--preview-library") page=1;
+        if(screen=="--preview-settings") {page=7;previewOptions=true;}
         if(screen=="--preview-history") page=2;
         if(screen=="--preview-connection") page=4;
         if(screen=="--preview-queue") {page=6;generationTab=1;}
@@ -109,9 +110,9 @@ internal partial class Panel : Window
         };
         Width=Math.Min(Width,SystemParameters.WorkArea.Width);
         Height=Math.Min(Height,SystemParameters.WorkArea.Height);
-        foreach(string name in new[]{pages[0],pages[6],pages[1],pages[5],pages[2],pages[3],pages[4]}) {
+        foreach(string name in new[]{pages[0],pages[6],pages[1],pages[7],pages[5],pages[2],pages[3],pages[4]}) {
             var button=Button(name,()=>{page=Array.IndexOf(pages,name); tracking=inspecting=null;filter=null;trashChoice=null; Scroll.ScrollToTop(); confirm=false; notice=null; Draw();return Task.CompletedTask;});
-            string[] icons={"\uE710","\uE8B7","\uE81C","\uE74D","\uE968","\uE909","\uE9D9"};
+            string[] icons={"\uE710","\uE8B7","\uE81C","\uE74D","\uE968","\uE909","\uE9D9","\uE713"};
             var row=new StackPanel {Orientation=Orientation.Horizontal};
             row.Children.Add(new TextBlock {FontFamily=new FontFamily("Segoe MDL2 Assets"),Text=icons[Array.IndexOf(pages,name)],FontSize=17,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,14,0)});
             row.Children.Add(name==pages[0]?composerLabel:new TextBlock {Text=name});
@@ -185,7 +186,7 @@ internal partial class Panel : Window
     {
         if(player==null) throw new IOException("Could not resume.");
         desktop.RestoreWindow(player.Pid);
-        if(!await player.Command(Operation.Resume)) throw new IOException("Could not resume.");
+        if(!await player.Command(Operation.Resume,new Package(Guid.Empty,"",Lib.ResumeSettings()))) throw new IOException("Could not resume.");
         playing=true;
         lastBeat=Environment.TickCount64;
         desktop.FocusPlayer(player.Pid);
@@ -318,7 +319,10 @@ internal partial class Panel : Window
     }
     static string Elapsed(Job job) {
         var elapsed=DateTimeOffset.UtcNow-job.Started;
-        return elapsed<TimeSpan.Zero?"00:00":((int)elapsed.TotalMinutes).ToString("00")+":"+elapsed.Seconds.ToString("00");
+        if(elapsed<TimeSpan.Zero)elapsed=TimeSpan.Zero;
+        var left=TimeSpan.FromMinutes(job.Ambition switch {"high"=>30,"mid"=>20,_=>10})-elapsed;
+        var clock=((int)elapsed.TotalMinutes).ToString("00")+":"+elapsed.Seconds.ToString("00");
+        return clock+(left<=TimeSpan.Zero?" · Finishing":" · "+left.ToString(@"mm\:ss")+" design left");
     }
     string Snapshot()=>string.Join("|",Lib.ActiveJobs().Select(j=>j.Id+":"+j.Stage+":"+j.Activity?.Length+":"+j.Activity?.LastOrDefault()+":"+j.Timeline?.Length+":"+j.Timeline?.Count(s=>s.End==null)))+";"+
         string.Join(",",Lib.Pending.Select(id=>id.ToString()+Lib.Cached(id)))+";"+Lib.History.Count;
@@ -467,9 +471,9 @@ internal partial class Panel : Window
         ambition.Children.Add(new TextBlock{Text=Lib.Effort+" effort"+(Lib.Fast?"   ·   Fast uses more quota":""),
             Foreground=Sub,FontSize=13,VerticalAlignment=VerticalAlignment.Center});
         Body.Children.Add(new TextBlock {Text=Lib.Ambition switch {
-            "low"=>"A focused change with a short design pass.",
-            "mid"=>"Balanced scope with time for detail and refinement.",
-            _=>"A richer design for complex requests. Allow more time for checks."
+            "low"=>"10 min design limit · Focused changes. Fixes and checks may finish later.",
+            "mid"=>"20 min design limit · Balanced scope. Fixes and checks may finish later.",
+            _=>"30 min design limit · Complex designs. Fixes and checks may finish later."
         },Foreground=Sub,FontSize=13,Margin=new Thickness(0,0,0,12),TextWrapping=TextWrapping.Wrap});
         var model=host.Engines.FirstOrDefault(e=>e.Provider==Lib.Provider && e.Model==Lib.Model);
         if(host.Online || Lib.Model!=null) {
@@ -541,7 +545,8 @@ internal partial class Panel : Window
                     string change=prior>meta.revision?"Roll back from":"Update from";
                     section.Children.Add(Line(change+" v"+prior+". Previous versions stay in History.",Blue,13));
                 }
-                Details(section,id,meta,job);
+                RevisionGallery(section,id,meta);
+            Details(section,id,meta,job);
                 if(installed) {
                     section.Children.Add(Line("Read-only inspection. Manage this version in Installed Mods.",Blue,13));
                 } else Action(primary,()=>Commit(id,true,reviewed:package),true,player!=null && conflict==null);
@@ -734,6 +739,7 @@ internal partial class Panel : Window
         }
         Heading.Text=pages[page];
         if(inspecting!=null || tracking!=null || page==0) Create();
+        else if(page==7) ModSettings();
         else if(page==6) DrawRequests();
         else if(page==1) Installed();
         else if(page==5) Scenes();

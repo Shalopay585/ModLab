@@ -79,7 +79,7 @@ int wmain() {
             std::vector<BYTE> rgb(bytes+2);
             DWORD length=0;
             require(ReadFile(file.get(),rgb.data(),bytes+2,&length,nullptr) &&
-                (length==bytes || (length==bytes+1 && rgb[bytes]<=31)),"Missing camera frames");
+                (length==bytes || (length==bytes+1 && rgb[bytes]<=127)),"Missing camera frames");
             for(DWORD i=0;i<bytes;) {
                 DWORD wrote=0;
                 require(WriteFile(output,rgb.data()+i,bytes-i,&wrote,nullptr) && wrote,"Frame delivery");
@@ -87,6 +87,8 @@ int wmain() {
             }
             std::cerr<<"stage="<<ready-setup<<" launch="<<start-launch<<" execute="<<done-start<<"ms";
             if(length==bytes+1) {
+                if(rgb[bytes]&32)std::cerr<<" canvas=1";
+                if(rgb[bytes]&64)std::cerr<<" binding=1";
                 if(rgb[bytes]&8)std::cerr<<" dx12=1";
                 if(rgb[bytes]&16)std::cerr<<" rtxpt=1";
                 if(rgb[bytes]&7)std::cerr<<" ngx="<<unsigned(rgb[bytes]&7);

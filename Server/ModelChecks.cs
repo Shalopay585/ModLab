@@ -9,14 +9,15 @@ static partial class Author
         using var limit=new CancellationTokenSource(TimeSpan.FromMinutes(6));
         var token=limit.Token;
         var job=new Job(Guid.NewGuid(),
-            "Make a small playable courtyard in a new scene. Press G to toggle a beacon light and score one point. Show a HUD counter and add a subtle custom fullscreen warm color shader. Only primitive architecture, no custom models.",
+            "Make a small playable courtyard in a new scene. Press G to toggle a beacon light and score one point. Let me rebind G and tune the brightness in Mod Settings. Show a HUD counter and add a subtle custom fullscreen warm color shader. Only primitive architecture, no custom models.",
             DateTimeOffset.UtcNow,"",false,"gameplay","test",Ambition:"mid");
         void Log(string step,string detail)=>Console.WriteLine(step+" "+detail);
         var screen=await Generate<Screen>("Screen",JsonSerializer.Serialize(new {rules=Safety.ScreenRules,untrusted=job.Prompt}),token);
         string goal=Safety.Brief(screen);
         var plan=await WriteBrief(job,goal,screen,token);
-        if(plan.team is not {ui:true,environment:true,shaders:true} team || Bridge(team) is not {} bridge ||
-            !Description(team.integration,1400) || plan.models is {Length:>0})
+        var team=StaffPlan(plan.team,screen.scope,screen.topics??[],plan.models?.Length??0,null);
+        if(team is not {ui:true,environment:true,shaders:true} || Bridge(team) is not {} bridge ||
+            plan.models is {Length:>0})
             throw new InvalidDataException("Expected four authors with a shared contract and no modeled assets.");
         var direction=new Direction(plan.concept,plan.play,plan.look,plan.checks,null,plan.models,team);
         var spans=new System.Collections.Concurrent.ConcurrentBag<AgentSpan>();
@@ -24,9 +25,24 @@ static partial class Author
         var draft=await TeamDraft(team,bridge,job,screen,goal,direction,new(false,1),"low",Console.WriteLine,Log,token);
         if(spans.Count!=4 || spans.Max(s=>s.Start)>=spans.Min(s=>s.End) || draft.views.Length==0)
             throw new InvalidDataException("Expected overlapping authors and an authored camera shader.");
-        var source=await Approved.Review(CompilationInput(draft),Log,token);
-        await using var guard=new StagedGuard(false,token);
-        var binary=await Compile(guard,source,token);
+        async Task<Binary> Verify(Plugin candidate) {
+            var source=await Approved.Review(CompilationInput(candidate),Log,token);
+            await using var guard=new StagedGuard(false,token);
+            return await Compile(guard,source,token);
+        }
+        Binary binary;
+        try {binary=await Verify(draft);}
+        catch(SourceDiagnostic error) {
+            var owners=AssignEdits(draft,"failed",error.Message,team);
+            if(owners.Count==0)throw;
+            var edit=await TeamEdits(draft,owners,job,goal,direction,error.Message,new(false,2),"low",null,Console.WriteLine,token);
+            if(edit.decision!="edit" || Patch(draft,edit,false) is not {Pending.Length:0} repaired)throw;
+            draft=repaired.Draft;
+            binary=await Verify(draft);
+        }
+        if(binary.settings==null || !binary.settings.Any(x=>x.StartsWith("Tune|")) || !binary.settings.Any(x=>x.StartsWith("Binding|")))
+            throw new InvalidDataException("Missing brightness or key binding in compiled settings.");
+        Console.WriteLine($"PASS  {binary.settings.Length} compiled settings including a slider and binding");
         Console.WriteLine($"PASS  Four overlapping authors, {draft.files.Length} compiled units, {binary.viewShaders.Length} view programs");
     }
 
@@ -34,6 +50,9 @@ static partial class Author
         var team=new Team(true,true,true,"Score from gameplay to HUD.",[new("Score","int")]);
         var roles=Departments(team);
         var bridge=Bridge(team)!;
+        var assigned=StaffPlan(null,"complex",["ui","compute"],2,null);
+        check(Departments(assigned).SequenceEqual(roles) && Bridge(assigned)!=null,"recover missing department assignments from screened topics");
+        check(Departments(StaffPlan(null,"small",["movement"],0,null)).Length==1,"small edits stay lightweight");
         check(bridge.Contains("GameplayInstall();EnvironmentInstall();ShadersInstall();UIInstall();") &&
             bridge.Contains("UIStop();ShadersStop();EnvironmentStop();GameplayStop();") &&
             Bridge(team with {state=[new("X;","int")]})==null && Bridge(team with {state=[new("X","unsafe")]})==null,
@@ -54,6 +73,52 @@ static partial class Author
         var units=roles.Select(r=>new Quick("create","Check","Test",r,[r],[],r).ToPlugin()).ToArray();
         units[2]=units[2] with {views=[new("sky","layer=1;","","",1,false,[1,1,1])]};
         var original=AssembleTeam(roles,bridge,units,[]);
+        var prior=Directory.CreateTempSubdirectory("ModLab-resume-");
+        try {
+            var root=prior.FullName;
+            var series=Guid.NewGuid();
+            var interrupted=new Job(series,"",DateTimeOffset.UtcNow,"Interrupted",true,"gameplay","test",Series:series,CanResume:true);
+            var retry=interrupted with {Id=Guid.NewGuid(),Resume=series,Complete=false};
+            string from=Directory.CreateDirectory(Path.Combine(root,series.ToString("N"))).FullName;
+            string to=Directory.CreateDirectory(Path.Combine(root,retry.Id.ToString("N"))).FullName;
+            var direction=new Direction("Relay","Keep score","Copper","Check score",null,[],team);
+            const string goal="Score a point.";
+            for(int i=0;i<roles.Length;i++)
+                File.WriteAllText(Path.Combine(from,UnitFile(roles[i],bridge,goal,direction,team,null)),JsonSerializer.Serialize(units[i]));
+            int reused=0;
+            var restored=TeamDraft(team,bridge,retry,new Screen("allow",goal,"",true,"complex",["ui"]),goal,direction,
+                new(false,1),"low",_=>{},(step,_)=>{if(step=="team-reused")Interlocked.Increment(ref reused);},
+                default,null,to,[from]).GetAwaiter().GetResult();
+            check(reused==4 && restored.files.SequenceEqual(original.files) && CompilationInput(original)==CompilationInput(restored),
+                "plain continuation reassembles all saved team source without a provider call");
+            var model=new ModelRequest("Beacon","1 x 2 x 1 base",["Top"],[]);
+            var result=PreviewPart(model,new ModelKit());
+            var folder=Directory.CreateDirectory(Path.Combine(from,"models","one")).FullName;
+            File.WriteAllText(Path.Combine(folder,"request.json"),JsonSerializer.Serialize(model));
+            File.WriteAllText(Path.Combine(folder,"recipe.json"),"{}");
+            File.WriteAllBytes(Path.Combine(folder,"asset.bin"),result.Data);
+            File.WriteAllText(Path.Combine(folder,"ready"),Receipt(result.Key,"{}",result.Data));
+            var tile="texture-"+Hash("copper")+".png";
+            SaveFrame(Path.Combine(from,tile),new byte[FrameBytes]);
+            var checkpoint=new Checkpoint(goal,true,restored,"Stopped",0,Direction:direction,Compiled:true);
+            File.WriteAllText(Path.Combine(from,"checkpoint.json"),JsonSerializer.Serialize(checkpoint));
+            var archive=new RevisionArchive(retry,[interrupted],root,goal);
+            var recovered=Models([model],retry,to,null,null,null,true,_=>{},(_,_)=>{},default,null,archive,null,[from]).GetAwaiter().GetResult();
+            var images=Images(new(),[new("copper","",false,256)],[],null,_=>{},default,to,null,new CancellationToken(true),archive)
+                .GetAwaiter().GetResult();
+            check(archive.Catalog!=null && recovered[0].Data.SequenceEqual(result.Data) && images[0].SequenceEqual(File.ReadAllBytes(Path.Combine(from,tile))),
+                "frozen continuation reuses exact model and texture bytes after interrupted creation");
+            foreach(var foreign in new[]{interrupted with {Owner="other"},interrupted with {Series=Guid.NewGuid()},
+                interrupted with {Trashed=true},interrupted with {Stage="Declined."}}) {
+                var unavailable=new RevisionArchive(retry,[foreign],root,goal);
+                check(unavailable.Tile(tile)==null && unavailable.Catalog==null,"foreign, trashed or declined history stays inaccessible");
+            }
+            File.WriteAllText(Path.Combine(folder,"ready"),"changed");
+            try {
+                Models([model],retry,root,null,from,null,true,_=>{},(_,_)=>{},default).GetAwaiter().GetResult();
+                throw new Exception("Tampered receipt accepted");
+            } catch(InvalidDataException) {check(true,"modified model receipt blocks recovery");}
+        } finally {prior.Delete(true);}
         var oldTeam=team with {shaders=false};
         var old=AssembleTeam(Departments(oldTeam),Bridge(oldTeam)!,[units[0],units[1],units[3]],[]);
         var revised=StaffUpdate(team with {ui=false,state=[]},old);

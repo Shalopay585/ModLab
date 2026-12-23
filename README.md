@@ -2,6 +2,12 @@
 
 A Windows tabletop and gameplay sandbox built with Unity. Describe a change in **Create**, watch **Generations → Running**, open **For review**, then choose **Apply**. Esc opens the manager. Installed mods remain available offline. Generating or updating one needs a connected authoring server.
 
+## Tune a mod
+
+Open **Mod Settings** or choose **Configure** on a configurable installed mod. Adjust values or rebind controls and resume with Esc. The changes are local and work offline. Reset to defaults restores the author's choices. Older mods keep their original controls until authored with settings. The manager warns about shared bindings it knows about.
+
+Low, Mid and High allow up to 10, 20 and 30 minutes of design respectively. Finishing, checks and transfers can continue afterward. Open **Screenshots and models** on a downloaded revision to compare available frames with an installed or parent version. Images are optional and stay separate from exported packages.
+
 ## Install on Windows x64
 
 Download the client and server ZIPs from the [same GitHub release](https://github.com/Shalopay585/ModLab/releases/latest). One server can serve several trusted players. Extract the ZIPs into separate, writable folders on NTFS. Keep the directory structure intact.
@@ -57,7 +63,7 @@ Use a short checkout path on Windows x64. Install Git for Windows, PowerShell 7.
 From the repository root, run the following in PowerShell.
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.7.0
+pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.8.1
 .\ModLab.cmd
 ```
 

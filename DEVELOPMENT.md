@@ -16,6 +16,14 @@ Start with the [Windows setup and build instructions](README.md#build-from-sourc
 | Compiler and isolation | [Compiler](Compiler), [Sandbox](Sandbox) and [manager launcher](Manager/PrivateServer.cs) | Trusted setup, process isolation, compiled references, graphics and signed packages |
 | Distribution | [Publish](Tools/Publish.ps1), [client packaging](Tools/Package-Live.ps1), [server packaging](Tools/Package-Server.ps1) | Clean staging, game version, publisher identity, release validation and rollback |
 
+## Mod settings and focused iteration in 0.8.1
+
+[Compiler](Compiler/Program.cs) collects constant option descriptors from reviewed GameMod calls. [Wire](ModLab/Assets/ModLab/Wire.cs) validates them in the compiler, manager and player. [Mod Settings](Manager/ModSettings.cs) stores overrides by family, kind and ID in the active library. [LiveSession](ModLab/Assets/ModLab/LiveSession.cs) supplies validated values at resume. No installation or new AI job is required.
+
+[GenerationBudget](Server/GenerationBudget.cs) controls creative deadlines separately from validation and cancellation. [TeamAuthor](Server/TeamAuthor.cs) saves completed roles against their exact assignment. [ParallelWork](Server/ParallelWork.cs) retains asset tasks while a proxy correction is rechecked. The isolated [preview](ModLab/Assets/ModLab/Preview.cs) includes eligible canvases on the same three samples. A detected binding or changed pixels alone cannot establish success. [Revision images](Manager/RevisionGallery.cs) use signed hashes and authenticated downloads.
+
+Run the prepared host with `--check-iteration` for component recovery and frozen asset checks. Release checks exercise bounded settings, migration and resume messages. Use `ModLabManager.exe --preview-settings` for a synthetic offscreen layout. For acceptance, generate a spell with a visible indicator and remappable activation. Test reset, conflicts, offline persistence, a focused update and a failed generation with saved work. Compare timelines with and without modeled assets and check behavior manually in the Windows game.
+
 ## Authoring contracts
 
 The [worker guide](ModAI/Worker.md) covers every job. [Direct](ModAI/Direct.md) defines the C# mod format, interaction design, graphics, editing and history access. [Gameplay](ModAI/Gameplay.md) and [Jump](ModAI/Jump.md) document narrower profiles. Keep the outputs aligned with the JSON schemas in [ModAI](ModAI). The server also constructs role-specific prompts and checks responses in code. Inspect the matching producer and consumer together.

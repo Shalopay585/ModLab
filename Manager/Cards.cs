@@ -322,6 +322,8 @@ internal partial class Panel
             panel.Children.Add(Line(Abbreviate(job.Prompt,120)));
             panel.Children.Add(Line(job.Stage=="Ready"?"Download to review":job.Stage,color,13));
             if(job.Stage!="Ready" && job.Kind=="gameplay") {
+                foreach(var detail in (job.Activity??[]).Where(a=>a.StartsWith("Stopped during ") || a.StartsWith("Saved work · ")))
+                    panel.Children.Add(Line(detail,Sub,13));
                 if(Lib.FinishedCreate(job) is Job ready)
                     panel.Children.Add(Line((CardData(ready.Id)?.title??"This mod")+" v"+ready.Revision+" is ready. Further edits use that version.",Mint,13));
                 else if(job.CanResume)
@@ -386,6 +388,7 @@ internal partial class Panel
             row.Children.Add(Small(active?"Disable":"Enable",()=>Commit(id,!active),!active,active || (player!=null && issue==null)));
             if(meta?.AddsScene==true && active && Lib.Scene!=pair.Key)
                 row.Children.Add(Small("Enter",()=>Enter(pair.Key),true,player!=null));
+            if(meta?.settings is {Length:>0}) row.Children.Add(Small("Configure",()=>OpenSettings(pair.Key)));
             if(meta!=null && job!=null) row.Children.Add(Small("Inspect",()=>Inspect(job)));
             TimelineButton(row,job);
             UpdateButton(row,job);

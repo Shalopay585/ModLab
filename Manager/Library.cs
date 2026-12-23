@@ -101,6 +101,23 @@ internal sealed class Library
     public int Minutes {set=>Ambition=value switch {10=>"mid",15=>"high",_=>"low"};}
     public List<Job> History {get;set;}=new();
     public List<Guid> Trash {get;set;}=new();
+    public Dictionary<string,string> TuningValues {get;set;}=new();
+    internal static string SettingKey(Guid family,Option o)=>family.ToString("N")+"/"+o.Kind+"/"+o.Id;
+    internal string Setting(Guid family,Option o)=>
+        TuningValues.TryGetValue(SettingKey(family,o),out var value) && o.Valid(value)?value:o.Default;
+    internal byte[] ResumeSettings() {
+        if(TuningValues.Count==0)return Array.Empty<byte>();
+        var changes=new List<Adjustment>();
+        foreach(var pair in Installed.Where(p=>p.Value.Enabled)) {
+            var data=Details(pair.Value.Id);
+            if(!data.AppliesTo(Scene?.ToString("N")))continue;
+            foreach(var option in Option.Parse(data.settings)) {
+                string value=Setting(pair.Key,option);
+                if(value!=option.Default)changes.Add(new Adjustment{family=data.Identity(),id=option.Id,value=value});
+            }
+        }
+        return JsonSerializer.SerializeToUtf8Bytes(new Tuning{changes=changes.ToArray()},Format);
+    }
     public Dictionary<Guid,Slot> Installed {get;set;}=new();
     public Dictionary<Guid,bool> Changes {get;set;}=new();
     public Guid? Scene {get;set;}
@@ -202,6 +219,7 @@ internal sealed class Library
         Save();
     }
     string folder;
+    public string Frame(Guid id,int index)=>Path.Combine(folder,id.ToString("N")+"-"+index+".png");
     public string Cover(Guid id)=>Path.Combine(folder,id.ToString("N")+".png");
     public Job Current()=>History.FirstOrDefault();
     public static Library Open(string folder)

@@ -97,13 +97,14 @@ static partial class Author
     }
 
     static async Task<ModelResult> Construct(ModelRequest request,string key,string root,Job job,string style,
-        Action<string,string> log,CancellationToken token,Geometry? recipe) {
+        Action<string,string> log,CancellationToken token,Geometry? recipe,CancellationToken creative=default) {
+        using var design=CancellationTokenSource.CreateLinkedTokenSource(token,creative);
         string feedback="";
         for(int pass=0;;pass++) {
             var dir=Directory.CreateDirectory(Path.Combine(root,Guid.NewGuid().ToString("N"))).FullName;
             File.WriteAllText(Path.Combine(dir,"request.json"),JsonSerializer.Serialize(request));
             if(recipe==null || feedback!="") {
-                await Artists.WaitAsync(token);
+                await Artists.WaitAsync(design.Token);
                 try {
                     recipe=await Generate<Geometry>("Geometry",JsonSerializer.Serialize(new {
                         rules="""
@@ -114,7 +115,7 @@ static partial class Author
                         Give each moving assembly a required top-level pivot with exact name and parent its details.
                         Use unique ASCII alphanumeric names starting with a letter, up to 32 chars, 16 RRGGBB colors.
                         """,request,style,feedback,prior=recipe,timing=Timing(job)
-                    }),token,job.Effort,job.Fast);
+                    }),design.Token,job.Effort,job.Fast);
                 } finally { Artists.Release(); }
             }
             string json=JsonSerializer.Serialize(recipe);

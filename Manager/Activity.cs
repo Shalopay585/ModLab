@@ -55,6 +55,9 @@ internal partial class Panel
         var panel=Tile(Body,Blue);
         Header(panel,Abbreviate(job.Prompt,84),job.Revision,job.Complete?"Recorded timeline":Elapsed(job),Blue,job.Complete?null:job);
         panel.Children.Add(Line(job.Stage,Brushes.White,15,true));
+        if(job.Complete && job.Stage!="Ready")
+            foreach(var note in (job.Activity??[]).Where(a=>a.StartsWith("Stopped during ") || a.StartsWith("Saved work · ")))
+                panel.Children.Add(Line(note,Sub,13));
         panel.Children.Add(Line(SettingsSummary(job)+"    /    "+TimeStamp(job),Sub,13));
         Chart(panel,job);
         TransferBar(panel,job);

@@ -10,7 +10,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        if(args is ["--preview" or "--preview-parallel" or "--preview-scenes" or "--preview-live" or "--preview-narrow" or "--preview-library" or "--preview-history" or "--preview-review" or "--preview-queue" or "--preview-inspector" or "--preview-connection"]) {
+        if(args is ["--preview" or "--preview-parallel" or "--preview-scenes" or "--preview-live" or "--preview-narrow" or "--preview-library" or "--preview-history" or "--preview-review" or "--preview-settings" or "--preview-queue" or "--preview-inspector" or "--preview-connection"]) {
             var app=new Application();
             new Panel().Preview(args[0]=="--preview-parallel",args[0]=="--preview-scenes",args[0]);
             return 0;

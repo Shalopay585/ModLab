@@ -101,7 +101,7 @@ async Task Prepare(Job job, CancellationTokenSource cancellation,Engine? engine)
     var stop=cancellation.Token;
     Providers.Current.Value=engine;
     Providers.Research.Value=job.Research;
-    var target=job.Started+Author.DesignWindow;
+    var target=job.Started+Author.DesignWindow(job.Ambition);
     var events=new List<string>();
     string currentStage=job.Stage;
     var spans=new List<AgentSpan>();
@@ -137,7 +137,7 @@ async Task Prepare(Job job, CancellationTokenSource cancellation,Engine? engine)
         lock(gate) {
             if(stop.IsCancellationRequested || !active.ContainsKey(job.Id)) return;
             try {
-                Save(Report(currentStage,activity:"30 minutes reached. Only critical fixes and validation remain."));
+                Save(Report(currentStage,activity:$"{Author.DesignWindow(job.Ambition).TotalMinutes} minutes reached. Integrating assets, fixing blockers and validating."));
             } catch(Exception e) when(e is IOException or UnauthorizedAccessException) {
                 app.Logger.LogWarning("Could not record the design cutoff for job {JobId}",job.Id);
             }
@@ -168,9 +168,26 @@ async Task Prepare(Job job, CancellationTokenSource cancellation,Engine? engine)
             }
         }
     }
-    catch (OperationCanceledException) { outcome="Cancelled"; }
+    catch (OperationCanceledException) { outcome=stop.IsCancellationRequested?"Cancelled":"A generation step timed out before it returned a result."; }
     catch (InvalidDataException error) { outcome=error.Message; }
-    catch (Exception error) { app.Logger.LogError("Authoring failed ({Type})",error.GetType().Name); outcome="Failed. Check the local host and provider settings."; }
+    catch (HttpRequestException error) {
+        outcome=error.StatusCode switch {
+            System.Net.HttpStatusCode.TooManyRequests=>"Provider usage limit reached. Check quota or wait for the rate limit to reset.",
+            System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden=>"Provider denied access. Check the host login and selected model.",
+            _=>"The host lost contact with the provider during generation."
+        };
+    }
+    catch (TimeoutException) {outcome="The current authoring step did not finish before its timeout.";}
+    catch (IOException) {outcome="The host could not read or save generation files. Check available disk space and access.";}
+    catch (Exception error) { app.Logger.LogError("Authoring failed ({Type})",error.GetType().Name); outcome="Generation stopped unexpectedly. The installed version is unchanged."; }
+    if(outcome!="Ready" && !outcome.StartsWith("Declined.",StringComparison.Ordinal)) {
+        lock(gate) {
+            events.Add("Stopped during "+currentStage);
+#if MODLAB_DIRECT
+            events.Add(Author.SavedWork(Path.Combine(stateDir,job.Id.ToString("N"))));
+#endif
+        }
+    }
     lock (gate) {
         if (stop.IsCancellationRequested) outcome="Cancelled";
         try { Save(Report(outcome,true) with {CanResume=outcome!="Ready" && !outcome.StartsWith("Declined.",StringComparison.Ordinal) && Resumable(job.Id)}); }
@@ -395,6 +412,8 @@ app.MapGet("/jobs/{id:guid}/{part}", (Guid id, string part,HttpContext ctx) => {
 #if MODLAB_DIRECT
                 "proof" => Results.Text(File.ReadAllText(Path.Combine(dir,"proof.txt"))),
 #endif
+                ['f','r','a','m','e',>= '0' and <= '7'] when File.Exists(Path.Combine(dir,part+".png")) =>
+                    Results.Bytes(File.ReadAllBytes(Path.Combine(dir,part+".png")),"image/png"),
                 "cover" when File.Exists(Path.Combine(dir,"cover.png")) => Results.Bytes(File.ReadAllBytes(Path.Combine(dir,"cover.png")),"image/png"),
                 "manifest" => Results.Bytes(File.ReadAllBytes(Path.Combine(dir,"manifest.json")),"application/json"),
                 "logic" => Results.Stream(new FileStream(Path.Combine(dir,"gameplay.logic"),FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,131072,FileOptions.Asynchronous|FileOptions.SequentialScan),"application/octet-stream"),
@@ -465,7 +484,7 @@ if(managed) {
 else if(sharing!=null) {
     app.Lifetime.ApplicationStarted.Register(()=>{
         Console.WriteLine($"ModLab shared host online at {sharing.Address} TCP {Sharing.Port}.");
-        Console.WriteLine("Design ends after three iterations or 30 minutes. Only critical fixes and checks follow.");
+        Console.WriteLine("Design limits are Low 10, Mid 20 and High 30 minutes. Only critical fixes and checks follow.");
         Console.WriteLine("Keep this window open. Commands: allow CODE, list, revoke DEVICE_ID, stop");
         sharing.Show();
         _=Task.Run(async ()=>{

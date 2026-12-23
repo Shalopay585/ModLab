@@ -271,11 +271,12 @@ static partial class Author
     }
 
     static async Task<ModelResult> Sculpt(ModelKit library,ModelRequest request,string key,string home,Job job,
-        string? observations,string? shared,ModelRecipe? prior,Action<string> stage,Action<string,string> log,CancellationToken token,string feedback="",bool replay=false) {
+        string? observations,string? shared,ModelRecipe? prior,Action<string> stage,Action<string,string> log,CancellationToken token,string feedback="",bool replay=false,CancellationToken creative=default) {
+        using var design=CancellationTokenSource.CreateLinkedTokenSource(token,creative);
         var timer=Stopwatch.StartNew();
         int pixels=job.Ambition switch {"high"=>1024,"mid"=>512,_=>256};
-        if(request.subjects.Length>0) {
-            var more=await Study(new Plan(request.brief,"",request.brief,"",request.subjects),job,stage,log,token);
+        if(request.subjects.Length>0 && !replay) {
+            var more=await Study(new Plan(request.brief,"",request.brief,"",request.subjects),job,stage,log,design.Token);
             if(more!=null) observations=more;
         }
         string[]? frames=null;
@@ -291,7 +292,7 @@ static partial class Author
                 if(replay && pass==1 && prior!=null) {
                     log("model-replay","Saved script, fresh review");
                     recipe=prior;
-                } else recipe=await AuthorRecipe(library,dir,request,job,prior,observations,shared,feedback,pixels,frames,log,token);}
+                } else recipe=await AuthorRecipe(library,dir,request,job,prior,observations,shared,feedback,pixels,frames,log,design.Token);}
             catch(ModelIssue error) when(pass<passes) {feedback=error.Message;continue;}
             string json=JsonSerializer.Serialize(recipe);
             File.WriteAllText(Path.Combine(dir,"recipe.json"),json);
@@ -359,7 +360,7 @@ static partial class Author
                     feedback=Plain(eye.observations,500);
                     File.WriteAllText(Path.Combine(dir,phase+".json"),JsonSerializer.Serialize(eye));
                     log("model-"+phase,eye.verdict+" "+timer.ElapsedMilliseconds+"ms");
-                    if(eye.verdict=="critical" || eye.verdict=="refine" && pass<passes)
+                    if(eye.verdict=="critical" || eye.verdict=="refine" && pass<passes && !creative.IsCancellationRequested)
                         throw new ModelIssue(feedback);
                     if(phase=="shape") {
                         approvedShape=GeometryStamp(ReadModel(dir));
@@ -407,7 +408,7 @@ static partial class Author
     }
 
     static async Task<ModelResult[]> Models(ModelRequest[] requests,Job job,string work,string? previous,string? resume,
-        string? observations,bool frozen,Action<string> stage,Action<string,string> log,CancellationToken token,string? shared=null,RevisionArchive? archive=null,ModelKit? library=null,string[]? ancestors=null) {
+        string? observations,bool frozen,Action<string> stage,Action<string,string> log,CancellationToken token,string? shared=null,RevisionArchive? archive=null,ModelKit? library=null,string[]? ancestors=null,CancellationToken creative=default) {
         ValidateRequests(requests);
         library??=new ModelKit();
         if(requests.Length==0) return [];
@@ -471,22 +472,28 @@ static partial class Author
                     if(JsonSerializer.Deserialize<ModelRecipe>(recipe) is {python:not null} script) prior??=script;
                 }
                 if(exact!=null) throw new InvalidDataException("The selected original model could not be verified.");
-                if(frozen) throw new ModelIssue("Design time ended. Only completed models may be reused.");
+                if(frozen && shapes==null && !(replay && recover!=null && BlenderPath.Value!=""))
+                    throw new ModelIssue("Design time ended. Missing "+request.id+". Keep every ready model. Repair only this missing dependency using a simple built-in mesh.");
                 var kit=JsonSerializer.Serialize(new {style=shared,siblings=requests.Where(r=>r!=request)
                     .Select(r=>new {r.id,r.brief,r.parts})});
                 ModelResult result;
-                if(BlenderPath.Value=="" || shapes!=null || request.brief.Contains("parametric mesh",StringComparison.OrdinalIgnoreCase))
-                    result=await Construct(request,key,root,job,kit,Record,ct,shapes);
+                using var freeze=CancellationTokenSource.CreateLinkedTokenSource(creative);
+                if(frozen)freeze.Cancel();
+                if(BlenderPath.Value=="" || shapes!=null || !replay && request.brief.Contains("parametric mesh",StringComparison.OrdinalIgnoreCase))
+                    result=await Construct(request,key,root,job,kit,Record,ct,shapes,freeze.Token);
                 else try {
-                    result=await Sculpt(library,request,key,root,job,observations,kit,recover?.prior??prior,Status,Record,ct,recover?.feedback??"",replay);
-                } catch(Exception e) when(!ct.IsCancellationRequested && e is ModelIssue or PreviewUnavailable) {
+                    result=await Sculpt(library,request,key,root,job,observations,kit,recover?.prior??prior,Status,Record,ct,recover?.feedback??"",replay,freeze.Token);
+                } catch(Exception e) when(!ct.IsCancellationRequested && !freeze.IsCancellationRequested && e is ModelIssue or PreviewUnavailable) {
                     Record("asset-fallback",e.Message);
                     Status("Building a procedural replacement for "+request.id+" and checking it independently");
-                    result=await Construct(request,key,root,job,kit,Record,ct,null);
+                    result=await Construct(request,key,root,job,kit,Record,ct,null,freeze.Token);
                 }
                 library.Live[key]=result;
                 Record("model-ready",result.Data.Length.ToString());
                 return result;
+            } catch(OperationCanceledException) when(creative.IsCancellationRequested && !ct.IsCancellationRequested) {
+                // A stopped creative call must not cancel sibling bakes and safety checks.
+                throw new ModelIssue("Design ended while drafting "+request.id+". Preserve finished models.");
             } catch(ModelIssue) {throw;}
             catch { cancel.Cancel(); throw; }
         }

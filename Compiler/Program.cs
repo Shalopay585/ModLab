@@ -103,7 +103,38 @@ try {
     }
     if(shaders.Length!=0 && !module.GetMemberReferences().Any(m=>m.Name=="Finish" && m.DeclaringType.FullName=="ModLab.GameMod"))
         throw new InvalidDataException("Use Finish(index) to apply your generated material.");
-    answer=new {digest,bytes=buffer.ToArray(),overrides,reads,shaders,viewShaders};
+    var optionsUsed=new HashSet<string>();
+    foreach(var method in module.GetTypes().SelectMany(t=>t.Methods).Where(m=>m.HasBody))
+        foreach(var ins in method.Body.Instructions) {
+            if(ins.Operand is not MethodReference call || call.DeclaringType.FullName!="ModLab.GameMod" ||
+               call.Name is not ("Tune" or "Switch" or "Choice" or "Tint" or "Pressed" or "Held")) continue;
+            if(ins.Previous?.OpCode.Code!=Code.Ldstr)throw new InvalidDataException("Pass a literal descriptor to "+call.Name);
+            optionsUsed.Add((call.Name is "Pressed" or "Held"?"Binding":call.Name)+"|"+ins.Previous.Operand);
+        }
+    var settings=optionsUsed.Order().ToArray();
+    try { ModLab.Option.Parse(settings); }
+    catch(InvalidDataException) {
+        // Locate invalid literals only on failure. Keep the emitted IL authoritative.
+        foreach(var setting in settings) {
+            try { ModLab.Option.Parse([setting]); }
+            catch(InvalidDataException error) {
+                int split=setting.IndexOf('|');
+                var literal=setting[(split+1)..];
+                string help=setting[..split]=="Choice"
+                    ?" Choice format is id|label|default|first|second. Include the default among the options. For key bindings use Pressed or Held instead."
+                    :"";
+                foreach(var tree in trees)
+                    foreach(var node in tree.GetRoot().DescendantNodes().OfType<LiteralExpressionSyntax>())
+                        if(node.Token.ValueText==literal) {
+                            var pos=node.GetLocation().GetLineSpan().StartLinePosition;
+                            throw new InvalidDataException($"{tree.FilePath}({pos.Line+1},{pos.Character+1}): {error.Message}{help}");
+                        }
+                throw;
+            }
+        }
+        throw;
+    }
+    answer=new {digest,bytes=buffer.ToArray(),overrides,reads,shaders,viewShaders,settings};
 } catch(InvalidDataException e) {
     answer=new {error=e.Message[..Math.Min(2200,e.Message.Length)]};
 } catch(Exception e) {

@@ -73,7 +73,10 @@ static partial class Author
         virtual hooks are base implementations. Override the narrowest hook, preserving signatures and normal
         behavior via base calls. PlayerJump_Takeoff runs every frame before gravity. Retain state in instance
         fields. Player is the persistent CharacterController, View the Camera. Restore any changes on
-        public override void Uninstall(). Use Keyboard.current, never legacy Input. Keep other behavior intact.
+        public override void Uninstall(). Expose meaningful settings using inherited Tune("speed|Speed|8|1|25|m/s")
+        for a live float, Switch("trail|Trail|1") for bool, Pressed("dash|Dash|G") or Held("dash|Dash|G")
+        for rebindable actions. Use literal descriptors with stable IDs. Read in play, not just Install.
+        Use Keyboard.current for fixed controls, never legacy Input. Keep other behavior intact.
         No global state, comments, directives, background work, unsafe code, reflection, persistence, OS,
         files, networking, other mods, protected systems, Esc, F12 or pause control. Refuse unsafe requests.
         For structural changes, new visuals, unavailable hooks or missing context choose context with empty members.

@@ -1,7 +1,9 @@
 static partial class Author
 {
     static readonly AsyncLocal<string?> Modeling=new();
-    internal static readonly TimeSpan DesignWindow=TimeSpan.FromMinutes(30);
+    internal static TimeSpan DesignWindow(string? ambition)=>TimeSpan.FromMinutes(ambition switch {
+        "high"=>30,"mid"=>20,_=>10
+    });
     const int DesignPasses=3,FinishPasses=2;
     const string FinishRules="""
         Finishing only. Freeze scope and complexity. Ignore optional improvements, aesthetic targets and
@@ -9,7 +11,8 @@ static partial class Author
         playable core behavior. Simplify broken parts if necessary. If no usable draft exists, implement
         only the smallest working version of the screened request. No new optional features, art, research,
         experiments or prototypes. Reuse available textures or use empty prompts and procedural surfaces.
-        Preserve working behavior and state limitations honestly. Finish promptly.
+        Preserve working behavior. Integrate ALL completed models with the existing IDs, parts and
+        pivots as-is. Do not remove art to save time. Restrict edits to blockers. Finish promptly.
         """;
 
     static string ScopeRules(string? ambition)=>ambition switch {
@@ -26,7 +29,7 @@ static partial class Author
         return new {
             running=AgentTimeline.Running(),modeling=Modeling.Value??"Blender",
             ambition=job.Ambition??"low",elapsedSeconds=elapsed,
-            designSecondsRemaining=pass.Finishing?0:Math.Max(0,(int)DesignWindow.TotalSeconds-elapsed),
+            designSecondsRemaining=pass.Finishing?0:Math.Max(0,(int)DesignWindow(job.Ambition).TotalSeconds-elapsed),
             phase=pass.Number==0?"Brief":pass.Label,
             guidance=pass.Finishing?FinishRules:ScopeRules(job.Ambition)
         };
@@ -41,7 +44,7 @@ static partial class Author
         bool integrated;
         public void ReserveIntegration()=>integrated=true;
         public AttemptBudget(Job job,CancellationToken stop) {
-            deadline=job.Started+DesignWindow;
+            deadline=job.Started+DesignWindow(job.Ambition);
             design=CancellationTokenSource.CreateLinkedTokenSource(stop);
             var left=deadline-DateTimeOffset.UtcNow;
             if(left<=TimeSpan.Zero) design.Cancel();

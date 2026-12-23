@@ -10,7 +10,7 @@ static partial class Author
 {
     record ViewSource(string stage,string pixel,string medium,string field,int divisor,bool trace,int[] size,int phases=1,int bounces=0,bool extended=false);
     record Plugin(string decision,string title,string summary,string docs,string[] uses,string[] replaces,string[] adds,string[] files,string sceneMode,float[] spawn,MaterialSource[] art,ViewSource[] views,bool baked,string previewKey,float previewDelay,string implementation="",string changes="",ModelRequest[]? models=null);
-    record Binary(string digest,byte[] bytes,string[] overrides,string[] reads,string? error,byte[][] shaders,byte[][] viewShaders);
+    record Binary(string digest,byte[] bytes,string[] overrides,string[] reads,string? error,byte[][] shaders,byte[][] viewShaders,string[]? settings=null);
     record DirectVerdict(string decision,string reason,int file,int line);
     const string ReviewDirect="""
         Independently inspect ALL supplied C# files, HLSL bodies and material subjects.
@@ -211,8 +211,10 @@ static partial class Author
         Log("modeling",Modeling.Value);
         var ancestors=new List<string>();
         var cursor=job.Resume;
-        while(cursor!=null && ancestors.Count<32) {
-            var item=family.FirstOrDefault(j=>j.Id==cursor && j.Owner==job.Owner && j.Parent==job.Parent && j.Revision==job.Revision);
+        var seenAncestors=new HashSet<Guid>();
+        while(cursor is Guid link && seenAncestors.Add(link)) {
+            var item=family.FirstOrDefault(j=>j.Id==link && j.Owner==job.Owner && j.Parent==job.Parent && j.Revision==job.Revision &&
+                (j.Series??j.Id)==(job.Series??job.Id) && j.CanResume && !j.Trashed && !j.Stage.StartsWith("Declined",StringComparison.OrdinalIgnoreCase));
             if(item==null) break;
             ancestors.Add(Path.Combine(store,item.Id.ToString("N")));
             cursor=item.Resume;
@@ -270,13 +272,13 @@ static partial class Author
         ModelRequest[] planned=[];
         var library=new ModelKit();
         await using var parallel=new ParallelWork(budget.DesignToken);
-        await using var early=new EarlyModels(budget.DesignToken);
+        await using var early=new EarlyModels(token);
         var restored=saved?.Direction;
         if(!job.FollowUp && restored!=null && saved?.Draft?.models is {} latest)
             restored=restored with {models=latest};
         var direction=await DesignGoal(job,gameplay,screen,restored,budget,stage,Log,token,plan=>{
-            if(budget.Expired || plan.models is not {Length:>0}) return;
-            planned=plan.models.Select(archive.Resolve).ToArray();
+            if(budget.Expired)return;
+            planned=(plan.models??[]).Select(archive.Resolve).ToArray();
             // A crash before the first gameplay response must not strand finished artist work.
             if(saved?.Draft==null) {
                 var planPath=Path.Combine(work,"checkpoint.json");
@@ -285,13 +287,20 @@ static partial class Author
                     "Resume the approved goal and saved model tasks.",0,Direction:outline)));
                 File.Move(planPath+".tmp",planPath,true);
             }
-            early.Start(ct=>Models(planned,job,work,previous,priorWork,null,false,stage,Log,ct,plan.look,archive,library,ancestors.ToArray()));
+            if(planned.Length>0)early.Start(ct=>Models(planned,job,work,previous,priorWork,null,false,stage,Log,ct,plan.look,archive,library,ancestors.ToArray(),budget.DesignToken));
         },basis?.models??context.previousModels,archive.Catalog,parallel);
-        if(problem=="" && planned.Length>0 && basis!=null && Layout(basis).Length>0 && direction.team is {} plan) {
-            direction=direction with {team=StaffUpdate(plan,basis)};
-            Log("team-update",string.Join(", ",Departments(direction.team)));
+        var staffed=!job.FollowUp && restored?.team is {} priorTeam && Bridge(priorTeam)!=null
+            ?priorTeam:StaffPlan(direction.team,screen.scope,screen.topics??[],planned.Length,basis);
+        direction=direction with {team=staffed,models=planned};
+        Log("team-plan",string.Join(", ",Departments(staffed)));
+        if(saved?.Draft==null && !budget.Expired) {
+            var path=Path.Combine(work,"checkpoint.json");
+            File.WriteAllText(path+".tmp",JsonSerializer.Serialize(new Checkpoint(gameplay,inspect,null!,
+                "Resume planned work and saved contributions.",0,Direction:direction with {models=planned})));
+            File.Move(path+".tmp",path,true);
         }
-        parallel.Cover=MakeCover(direction,work,ancestors,Log,parallel.Token);
+        if(!inspect && direction.look.Length==0 && planned.Length==0)
+            parallel.Cover=MakeCover(direction,work,ancestors,Log,parallel.Token);
         bool prototyped=false;
         string earlyEvidence="";
         inspect|=direction.look.Length>0 || planned.Length>0;
@@ -332,7 +341,7 @@ static partial class Author
             var parts=Parts(basis!);
             var keys=pending.Select(i=>i.part).Distinct().ToArray();
             if(keys.Any(k=>!parts.ContainsKey(k))) return null;
-            string effort=Effort(job.Effort,"complex",false,false);
+            string effort=pass.Finishing?"low":Effort(job.Effort,"complex",false,false);
             stage($"Rewriting {keys.Length} affected {(keys.Length==1?"part":"parts")}  ·  {effort} effort  ·  {pass.Label}");
             var request=JsonSerializer.Serialize(new {
                 rules=pass.Finishing?RewriteRules+"\n"+FinishRules:RewriteRules,gameplay,direction,timing=Timing(job,pass),diagnostics=feedback,
@@ -361,13 +370,13 @@ static partial class Author
                 problem!="" && history.Count(h=>h.StartsWith(problem+" ",StringComparison.Ordinal))>=2;
             bool trial=!pass.Finishing && pass.Number==1 && basis==null && previous==null && inspect &&
                 (screen.scope=="prototype" || screen.scope=="complex" && screen.topics?.Contains("compute")==true);
-            bool quick=!pass.Finishing && pass.Number==1 && basis==null && previous==null && !inspect && screen.scope=="small" &&
+            bool quick=!pass.Finishing && pass.Number==1 && basis==null && previous==null && !inspect && screen.scope=="small" && Departments(staffed).Length==1 &&
                 screen.topics?.All(t=>t=="movement")==true;
             bool patch=basis?.decision=="create" && !repeated &&
                 (problem is "failed" or "camera-refine" or "camera-critical" || problem=="" && screen.scope=="small" ||
                 problem=="resume" && history.LastOrDefault()?.StartsWith("failed ",StringComparison.Ordinal)==true);
             bool updateTeam=problem=="" && basis?.decision=="create" && Layout(basis).Length>0 &&
-                screen.scope!="small" && (direction.team==null || Bridge(direction.team)==basis.files[0] || planned.Length==0);
+                (Bridge(staffed)==basis.files[0] || planned.Length==0);
             patch|=updateTeam;
             string action=pass.Finishing?"Finishing playable behavior and fixing blockers":trial?"Testing the core effect before adding detail":problem=="prototype"?"Completing the scene from the tested prototype":
                 pass.Number==1?activity:repeated?"Trying a different approach":problem=="failed"?"Fixing compiler diagnostics":
@@ -388,20 +397,28 @@ static partial class Author
                 token.ThrowIfCancellationRequested();
                 bool composing=screen.topics?.Contains("camera")==true && screen.topics.All(t=>t is "lighting" or "camera");
                 string scope=composing && screen.scope=="complex"?"standard":screen.scope;
-                string effort=Effort(job.Effort,scope,edit,!edit && (expanded || repeated || problem=="resume" || basis?.decision=="prototype"));
+                string effort=pass.Finishing?"low":Effort(job.Effort,scope,edit,!edit && (expanded || repeated || problem=="resume" || basis?.decision=="prototype"));
                 stage($"{action}  ·  {effort} effort  ·  {pass.Label}");
                 string operation=previous==null?"create":"update";
                 var timing=Timing(job,pass);
-                bool rebuildTeam=problem=="" && planned.Length>0 && basis!=null &&
+                bool rebuildTeam=problem=="" && (planned.Length>0 || basis!=null && Bridge(staffed)!=basis.files[0]) && basis!=null &&
                     Layout(basis).Length>0 && basis.files.Length==Layout(basis).Length+1;
-                if(!pass.Finishing && pass.Number==1 && (basis==null && previous==null || rebuildTeam) && !quick &&
-                    screen.scope!="small" && direction.team is {} team && Departments(team).Length>1 &&
+                bool partialTeam=pass.Finishing && Directory.EnumerateFiles(work,"unit-*.json").Any();
+                if((!pass.Finishing || partialTeam) && pass.Number==1 && (basis==null && previous==null || rebuildTeam) && !quick &&
+                    direction.team is {} team && Departments(team).Length>1 &&
                     team.integration!=null && Description(team.integration.Replace('_',' '),1400) && Bridge(team) is {} bridge) {
                     var teamPlan=direction;
                     if(rebuildTeam)
                         teamPlan=direction with {models=(basis!.models??[]).Where(old=>planned.All(p=>p.id!=old.id)).Concat(planned).ToArray()};
-                    draft=await TeamDraft(team,bridge,job,screen,gameplay,teamPlan,pass,effort,stage,Log,token,rebuildTeam?basis:null);
+                    draft=await TeamDraft(team,bridge,job,screen,gameplay,teamPlan,pass,effort,stage,Log,token,rebuildTeam?basis:null,work,[work,..ancestors]);
                     break;
+                }
+                if(!edit && !quick) {
+                    string reason=pass.Finishing?"critical repairs":expanded?"shared interface changes":
+                        basis!=null && Layout(basis).Length==0?"a single existing implementation":
+                        repeated?"a repeated failure":basis!=null?"a structural change":"one planned gameplay role";
+                    Log("single-author",reason);
+                    stage("Main author handling "+reason);
                 }
                 string instruction=pass.Finishing?FinishRules+" Return decision create for a working plugin. Use @keep for unchanged parts.":trial?
                     "Return decision prototype for a minimal working isolated preview of the hardest rendering or simulation feature. Exercise real inputs at the intended scale. Defer decor until the next pass. Never optimize for the preview.":
@@ -432,7 +449,15 @@ static partial class Author
                     if(answer.decision!="context")throw new InvalidDataException("Declined. "+Plain(answer.summary,110));
                 } else if(edit) {
                     var assignments=AssignEdits(basis!,problem,feedback,direction.team);
-                    bool coordinated=assignments.Count>1 && !pass.Finishing && (screen.scope!="small" || problem!="");
+                    var layout=Layout(basis!);
+                    if(layout.Length>0 && problem=="" && screen.scope=="small" && screen.topics is {Length:>0} topics) {
+                        string? focused=topics.All(t=>t=="ui")?"UI":
+                            topics.All(t=>t is "movement" or "spells" or "controller")?"Gameplay":null;
+                        if(focused!=null && assignments.TryGetValue(focused,out var keys))
+                            assignments=new() {{focused,keys}};
+                    }
+                    bool coordinated=assignments.Count>0 && (layout.Length>0 || assignments.Count>1);
+                    Log("edit-owners",coordinated?string.Join(",",assignments.Keys):"single source");
                     var change=coordinated
                         ? await TeamEdits(basis!,assignments,job,gameplay,direction,feedback,pass,effort,references,stage,token)
                         : await Generate<Edits>("Edit",request,token,effort,job.Fast,references,stage);
@@ -498,6 +523,9 @@ static partial class Author
         var failedInputs=new HashSet<string>();
         Action? publishWorking=null;
         Plugin? working=null,incremental=null;
+        Task<ModelResult[]>? pendingModels=null;
+        Task<byte[][]>? pendingImages=null;
+        string? assetContract=null;
         for(int attempt=1;budget.CanRepair || incremental!=null;attempt++) {
             token.ThrowIfCancellationRequested();
             // Spend a finishing pass on concrete build errors while the design window remains.
@@ -533,6 +561,15 @@ static partial class Author
                 }
             }
             if(draft.models!=null) draft=draft with {models=draft.models.Select(archive.Resolve).ToArray()};
+            if(finishing || budget.Expired) {
+                draft=draft with {models=draft.models??[]};
+                // A fast repair may paraphrase an asset or drop it entirely. Never discard
+                // an already approved requested model to get through a compilation.
+                var required=planned.Concat(basis?.models??[]).DistinctBy(m=>m.id)
+                    .Where(m=>library.Live.ContainsKey(Hash(JsonSerializer.Serialize(m)))).ToArray();
+                var missing=required.Where(m=>!draft.models!.Any(d=>d?.id==m.id)).ToArray();
+                draft=draft with {models=draft.models!.Select(d=>required.FirstOrDefault(m=>m.id==d?.id)??d).Concat(missing).ToArray()};
+            }
             if(planned.Length>0 && attempt==1 && draft.models!=null) {
                 // Retain the plan when the gameplay author only paraphrased a design brief.
                 draft=draft with {models=draft.models.Select(m=>planned.FirstOrDefault(p=>p.id==m?.id &&
@@ -569,7 +606,7 @@ static partial class Author
             var requests=draft.models??[];
             try { ValidateRequests(requests); }
             catch(ModelIssue e) { RecordIssue("model-invalid",e.Message); SaveDraft(e.Message); continue; }
-            inspect|=requests.Length>0;
+            inspect|=requests.Length>0 || draft.files.Any(f=>f.Contains("Pressed(") || f.Contains("Held(") || f.Contains("RegisterHud("));
             bool hasView=views.Length!=0;
             inspect|=hasView || draft.art.Length!=0 || draft.sceneMode is "add" or "replace" || draft.previewKey!="";
             string input=CompilationInput(draft);
@@ -658,7 +695,7 @@ static partial class Author
             if(dependencies.Concat(writes).Any(n=>string.IsNullOrWhiteSpace(n) || n.Length>100 || n.Any(char.IsControl)) ||
                dependencies.Count>200 || writes.Count>100) throw new InvalidDataException("Invalid dependency list.");
             var header=new {
-                coverHash=(string?)null,
+                coverHash=(string?)null,gallery=Array.Empty<string>(),binary.settings,
                 id,api=6,revision=job.Revision,game=Read("version.txt").Trim(),series=(job.Series??job.Id).ToString("N"),
                 parent=job.Parent?.ToString("N"),platform="win-x64",address=id+"/v1/gameplay",
                 title=Plain(draft.title,36),summary=Plain(draft.summary,112),
@@ -673,26 +710,31 @@ static partial class Author
             byte[][] images;
             ModelResult[] models;
             try {
-                var painting=Images(cache,draft.art,priorArt,previous,stage,token,work,priorWork,finishing?new CancellationToken(true):budget.DesignToken,archive);
+                var contract=Hash(JsonSerializer.Serialize(new {requests,draft.art}));
+                if(parallel.Assets!=null && contract!=assetContract)await parallel.DrainAssets();
                 async Task<ModelResult[]> Assemble() {
                     await early.Join(Log,token);
                     return await Models(requests,job,work,previous,priorWork,direction.observations,
-                        finishing || budget.Expired,stage,Log,finishing || budget.Expired?token:budget.DesignToken,direction.look,archive,library,ancestors.ToArray());
+                        finishing || budget.Expired,stage,Log,token,direction.look,archive,library,ancestors.ToArray(),budget.DesignToken);
                 }
-                var assembly=Assemble();
-                var joined=Task.WhenAll(assembly,painting);
+                if(parallel.Assets==null) {
+                    assetContract=contract;
+                    pendingImages=Images(cache,draft.art,priorArt,previous,stage,token,work,priorWork,finishing?new CancellationToken(true):budget.DesignToken,archive);
+                    pendingModels=Assemble();
+                    parallel.Assets=Task.WhenAll(pendingModels,pendingImages);
+                }
+                var assembly=pendingModels!;
+                var painting=pendingImages!;
                 Plugin? correction=null;
-                if(!prototyped && inspect && requests.Length>0 && !finishing && !budget.Expired && !assembly.IsCompleted) {
+                if(!prototyped && inspect && (requests.Length>0 || draft.art.Length>0) && !finishing && !budget.Expired && !parallel.Assets.IsCompleted) {
                     prototyped=true;
                     try {
-                        for(int sample=0;sample<2 && !assembly.IsCompleted;sample++) {
-                            if(sample==1) {
-                                if(await Task.WhenAny(assembly,Task.Delay(8000,parallel.Token))==assembly || library.Live.Count==0) break;
-                            }
+                        do {
                             parallel.Token.ThrowIfCancellationRequested();
                             var staged=requests.Select(r=>PreviewPart(r,library)).ToArray();
                             int ready=staged.Count(r=>r.Directory!="");
-                            if(ready==requests.Length)break;
+                            if(ready==requests.Length && painting.IsCompleted)break;
+                            // No extra model call on the delivery path once final assets are ready.
                             stage($"Playtesting gameplay with {ready}/{requests.Length} finished assets");
                             // The player uses a white albedo for empty images. Don't block controls on image generation.
                             var paints=painting.IsCompletedSuccessfully?painting.Result:draft.art.Select(_=>Array.Empty<byte>()).ToArray();
@@ -700,16 +742,17 @@ static partial class Author
                             if(bytes.Length>PackageLimit)break;
                             using var sampleSpan=AgentTimeline.Start("Camera",parallel.Token,"Playtest partial assembly");
                             await using var preview=new StagedGuard(true,parallel.Token);
-                            var frames=await Capture(preview,Path.Combine(work,"prototype-"+sample),
+                            var frames=await Capture(preview,Path.Combine(work,"prototype-0"),
                                 JsonSerializer.Serialize(header with {logicBytes=bytes.Length,logicHash=Convert.ToHexString(SHA256.HashData(bytes))}),
                                 bytes,Controls(draft.previewKey),Delay(draft),parallel.Token);
                             sampleSpan.Complete();
+                            if(parallel.Assets.IsCompleted)break;
                             var result=await Look(gameplay,direction,frames,draft.previewKey,Delay(draft)/30f,
                                 "Temporary proxy shapes and white placeholder textures. Judge controls, world, camera and timing only.",false,parallel.Token);
                             earlyEvidence="Earlier prototype observations, verify again against current frames: "+Plain(result.observations,500);
                             Log("prototype-evidence",ready+" ready. "+earlyEvidence);
-                            if(result.verdict is "refine" or "critical" && !assembly.IsCompleted && Layout(draft).Length>0 &&
-                               budget.CanImprove && job.Ambition!="low") {
+                            if(result.verdict is "refine" or "critical" && !parallel.Assets.IsCompleted && Layout(draft).Length>0 &&
+                               budget.CanImprove && (job.Ambition!="low" || result.verdict=="critical")) {
                                 var assignments=AssignEdits(draft,"camera-refine",earlyEvidence,direction.team);
                                 var revision=await TeamEdits(draft,assignments,job,gameplay,direction,
                                     earlyEvidence+" Only correct observed gameplay, environment or camera defects. Ignore proxy art and preserve asset contracts.",
@@ -720,24 +763,20 @@ static partial class Author
                                     break;
                                 }
                             }
-                        }
-                    } catch(Exception error) when(!token.IsCancellationRequested) {
+                        } while(false);
+                    } catch(Exception error) when(!token.IsCancellationRequested && !error.Message.StartsWith("Declined.",StringComparison.Ordinal)) {
                         Log("prototype-skipped",error.GetType().Name);
                     }
                 }
-                try {await joined;}
-                catch {
-                    if(joined.Exception?.Flatten().InnerExceptions.OfType<InvalidDataException>().FirstOrDefault() is {} denial)
-                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(denial).Throw();
-                    throw;
-                }
-                models=await assembly;
-                images=await painting;
                 if(correction!=null && !budget.Expired) {
-                    Log("prototype-correction","Recheck complete changed candidate");
+                    Log("prototype-correction","Rechecking gameplay while assets continue");
                     incremental=correction;
                     continue;
                 }
+                if(!parallel.Assets.IsCompleted)stage("Gameplay compiled · integrating remaining assets");
+                await parallel.DrainAssets();
+                models=await assembly;
+                images=await painting;
                 FitModels(binary,images,models,Log,token);
                 CheckArtBudget(binary,images,models);
             } catch(OperationCanceledException) when(!token.IsCancellationRequested && budget.Expired) {
@@ -745,7 +784,8 @@ static partial class Author
                 continue;
             } catch(ModelIssue e) {
                 failedInputs.Add(digest);
-                RecordIssue("model-failed",e.Message);SaveDraft(e.Message);
+                string available=string.Join(", ",requests.Where(r=>library.Live.ContainsKey(Hash(JsonSerializer.Serialize(r)))).Select(r=>r.id));
+                RecordIssue("model-failed",e.Message+" Preserve completed models: "+available);SaveDraft(feedback);
                 continue;
             } catch(ArtBudgetExceeded e) {
                 token.ThrowIfCancellationRequested();
@@ -761,7 +801,7 @@ static partial class Author
                 direction=direction with {observations=research.Result};
             byte[] payload=PackGraphics(binary,images,models);
             if(payload.Length>PackageLimit) throw new InvalidDataException("Art package too large.");
-            string? gameplayCover=null;
+            string[] captured=[];
             var manifest=header with {logicBytes=payload.Length,logicHash=Convert.ToHexString(SHA256.HashData(payload))};
             var json=JsonSerializer.Serialize(manifest);
             if(Encoding.UTF8.GetByteCount(json)>32768) throw new InvalidDataException("Manifest too large.");
@@ -771,7 +811,13 @@ static partial class Author
                 var renderer=warmRenderer??lateRenderer!;
                 string trigger=draft.previewKey==""?"checking the spawn view":"testing "+draft.previewKey+" after spawn";
                 stage($"Rendering in isolation  ·  {trigger}");
-                int key=Controls(draft.previewKey);
+                var testKey=draft.previewKey;
+                if(testKey=="" && binary.settings?.FirstOrDefault(s=>s.StartsWith("Binding|",StringComparison.Ordinal)) is string binding) {
+                    var keyName=binding.Split('|')[^1];
+                    if(keyName.Length==1)testKey=keyName;
+                    if(keyName=="MouseLeft")testKey="click";
+                }
+                int key=Controls(testKey);
                 int delay=Delay(draft);
                 string report;
                 try {
@@ -803,7 +849,9 @@ static partial class Author
                 }
                 Log("renderer-ms",report);
                 int flags=ReconstructionFlags(report);
-                string rendering=ReconstructionNote(flags)+PathTracingNote(report);
+                string rendering=ReconstructionNote(flags)+PathTracingNote(report)+
+                    (report.Contains(" canvas=1")?" A gameplay Canvas was submitted.":"")+
+                    (report.Contains(" binding=1")?" A configurable action was read while active. Verify its effect visually.":"");
                 lastCamera=attempt;
                 SaveDraft("Review the latest three frames.",attempt,fallbackPreview:flags==4);Log("camera-ready",manifest.logicHash);
                 if(prototype) {
@@ -814,9 +862,9 @@ static partial class Author
                 bool criticalOnly=finishing || budget.Expired;
                 stage(criticalOnly?"Checking the camera frames for blocking defects":
                     "Inspecting three camera frames for lighting, composition and missing effects");
-                var vision=await Look(gameplay,direction,references,draft.previewKey,delay/30f,rendering+" "+earlyEvidence,criticalOnly,token);
-                gameplayCover=references[1];
-                Log("playtest",JsonSerializer.Serialize(new {controls=draft.previewKey,ticks=delay+34,direction.checks,vision}));
+                var vision=await Look(gameplay,direction,references,testKey,delay/30f,rendering+" "+earlyEvidence,criticalOnly,token);
+                captured=references.ToArray();
+                Log("playtest",JsonSerializer.Serialize(new {controls=testKey,ticks=delay+34,direction.checks,vision}));
                 bool change=NeedsChange(vision,budget.CanImprove);
                 string notes=vision.observations[..Math.Min(vision.observations.Length,900)];
                 if(change) {
@@ -853,12 +901,22 @@ static partial class Author
             void Publish() {
                 token.ThrowIfCancellationRequested();
                 // Capture the accepted candidate's frame, even if later polish attempts failed.
-                byte[]? cover=parallel.Cover.IsCompletedSuccessfully?parallel.Cover.Result:null;
-                if(cover==null && gameplayCover!=null && File.Exists(gameplayCover))
-                    cover=File.ReadAllBytes(gameplayCover);
+                var gallery=new List<byte[]>();
+                foreach(var path in captured.Concat(models.Select(m=>Path.Combine(m.Directory,"finish.png")))) {
+                    if(gallery.Count==8)break;
+                    try {
+                        if(new FileInfo(path) is not {Exists:true,Length:>32 and <=6291456})continue;
+                        var png=File.ReadAllBytes(path);
+                        ValidateImage(png,cover:true);
+                        gallery.Add(png);
+                    } catch(Exception e) when(e is IOException or InvalidDataException) {Log("optional-frame",e.GetType().Name);}
+                }
+                byte[]? cover=gallery.Count>=2?gallery[1]:parallel.Cover.IsCompletedSuccessfully?parallel.Cover.Result:null;
                 if(cover!=null) {
                     ValidateImage(cover,cover:true);
-                    var withImage=JsonSerializer.Serialize(manifest with {coverHash=Convert.ToHexString(SHA256.HashData(cover))});
+                    var withImage=JsonSerializer.Serialize(manifest with {
+                        coverHash=Convert.ToHexString(SHA256.HashData(cover)),
+                        gallery=gallery.Select(img=>Convert.ToHexString(SHA256.HashData(img))).ToArray()});
                     if(Encoding.UTF8.GetByteCount(withImage)<=32768) json=withImage;
                     else cover=null;
                 }
@@ -881,7 +939,10 @@ static partial class Author
                 }
                 File.WriteAllText(Path.Combine(dir,"Docs","README.md"),$"# {manifest.title}\n\n{manifest.series} v{job.Revision}, API 6, Windows\n\n{images.Length} HLSL surfaces. Albedo sources are generated or reused from development history. See art.json and Surface files.\n\n{draft.docs}\n\nUses {string.Join(", ",manifest.uses)}. Replaces {string.Join(", ",manifest.replaces)}.\n");
                 File.WriteAllBytes(Path.Combine(dir,"gameplay.logic"),payload);
-                if(cover!=null) File.WriteAllBytes(Path.Combine(dir,"cover.png"),cover);
+                if(cover!=null) {
+                    File.WriteAllBytes(Path.Combine(dir,"cover.png"),cover);
+                    for(int i=0;i<gallery.Count;i++)File.WriteAllBytes(Path.Combine(dir,"frame"+i+".png"),gallery[i]);
+                }
                 File.WriteAllText(Path.Combine(dir,"manifest.json"),json);
                 token.ThrowIfCancellationRequested();
                 File.WriteAllText(Path.Combine(dir,"proof.txt"),LocalProof.Seal(json,payload));
