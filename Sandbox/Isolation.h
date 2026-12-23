@@ -189,6 +189,7 @@ inline void verify(HANDLE process, HANDLE job, PSID expected, PSID registryRead)
 #include "ReconstructionGuard.h"
 #endif
 struct Child {
+    enum class Workload { Worker, Gameplay };
 #ifdef MODLAB_PRISM
     ReconstructionGuard reconstruction;
 #endif
@@ -199,13 +200,18 @@ struct Child {
 #ifdef MODLAB_PRISM
           , const fs::path& gpuBase = {}
 #endif
+          , Workload workload = Workload::Worker
           ) {
         check(job != nullptr, "Create job");
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
-            JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_JOB_MEMORY;
+            JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
         limits.BasicLimitInformation.ActiveProcessLimit = 1;
-        limits.JobMemoryLimit = 4ull << 30;
+        // Only the supervisor's interactive Unity instance uses normal Windows commit limits.
+        if (workload == Workload::Worker) {
+            limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+            limits.JobMemoryLimit = 4ull << 30;
+        }
         check(SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)), "Set job limits");
         JOBOBJECT_BASIC_UI_RESTRICTIONS ui{};
         ui.UIRestrictionsClass = JOB_OBJECT_UILIMIT_READCLIPBOARD | JOB_OBJECT_UILIMIT_WRITECLIPBOARD |

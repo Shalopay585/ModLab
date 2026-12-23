@@ -16,6 +16,16 @@ Start with the [Windows setup and build instructions](README.md#build-from-sourc
 | Compiler and isolation | [Compiler](Compiler), [Sandbox](Sandbox) and [manager launcher](Manager/PrivateServer.cs) | Trusted setup, process isolation, compiled references, graphics and signed packages |
 | Distribution | [Publish](Tools/Publish.ps1), [client packaging](Tools/Package-Live.ps1), [server packaging](Tools/Package-Server.ps1) | Clean staging, game version, publisher identity, release validation and rollback |
 
+## Scene startup in 0.8.3
+
+[LevelSession](ModLab/Assets/ModLab/LevelSession.cs) loads scenery additively and asynchronously. The first camera render can still spend seconds building the [reflection index](ModLab/Assets/ModLab/RayScene.cs) after Unity acknowledges Resume. In 0.8.2, switching from a paused playground to a scene with nearly a million triangles in that index could trip the eight-second watchdog or exhaust the interactive job's 4 GiB commit limit.
+
+[Player](Manager/Player.cs) now treats startup and each successful set change as a load. Activation, initial resume and the wait for two fresh heartbeat changes each have a two-minute deadline. Two changes allow a render between Unity updates. They do not prove image quality. [Panel](Manager/Panel.xaml.cs) keeps the animated manager in front, supports stopping the player and saves a new destination only after startup succeeds. Normal resume keeps the four-second command timeout. The eight-second heartbeat check still applies in play.
+
+Only [the supervisor](Sandbox/Supervisor.h) selects the interactive job policy. The player can use available system commit, so excessive allocations can put pressure on the rest of the PC. Worker jobs keep their memory limits. Keep AppContainer checks, the one-process limit, restricted desktop access, denied networking and termination on job close enabled for both.
+
+Test offline with an existing signed scene that takes over eight seconds to render. From the playground, pause and enter the scene in both a window and a maximized window. Check that the animation advances over Unity, that the scene renders and continues to update for at least ten seconds, and that pause, resume and return travel work. Reopen with the destination saved. In a disposable profile, stop a separate entry with Esc and check that the previous destination survived. Use `ModLabManager.exe --preview-loading` in a development copy to inspect the layout separately.
+
 ## Blender recovery and concurrent playtests in 0.8.2
 
 Use a staged development host with Blender 5.3 and the pinned libraries. Run `--check-iteration` for simulated failures, cancellation, edit scope and camera review aggregation. Set `MODLAB_CHECK_POSES=1` and run `./Tools/ModelChecks/Guard.ps1 -Folder artifacts/App-0.8.2` for the native guard, optional libraries, serial recovery, material alignment, joint poses and GLB round trip. Then run `./artifacts/App-0.8.2/Host/ModHost.exe --check-model-load`. It queues 100 fixed requests, half using built-in tools and half using Forge. It tests CPU shape and material views for each and both Blender phases for five. It uses no provider, user recipes or live job data. The production limits remain ten assets per job and three active jobs per server.

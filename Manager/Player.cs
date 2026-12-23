@@ -22,6 +22,9 @@ internal sealed class Player : IDisposable
     public int Pid {get;}
     public bool Frozen {get;private set;}
     public bool Pending {get;private set;}=true;
+    public bool StartingScene {get;private set;}=true;
+    public bool StopRequested {get;set;}
+    const int SceneTimeout=120000;
     public Player(bool fixture=false)
     {
         var error=new StringBuilder(512);
@@ -42,21 +45,56 @@ internal sealed class Player : IDisposable
         Frozen=freeze;
     }
     readonly byte[] buffer=new byte[Wire.ReplySize];
-    public Result Status()
+    public Result Status()=>ReadStatus(Pending);
+    Result ReadStatus(bool pending)
     {
         replies.Position=0;
-        return replies.Length==buffer.Length && replies.Read(buffer)==buffer.Length
-            ? Wire.Parse(buffer,sequence,Pending) : Result.None;
+        if(replies.Length!=buffer.Length || replies.Read(buffer)!=buffer.Length) return Result.None;
+        var result=Wire.Parse(buffer,sequence,pending);
+        // An immediate callback failure can overwrite the Resume acknowledgement.
+        return pending && result==Result.None ? Wire.Parse(buffer,sequence,false) : result;
     }
     public Task Ready(Func<Task> beforeFreeze=null) => Wait(45000,true,beforeFreeze);
-    public Task<bool> Apply(Package[] packages)
+    public async Task<bool> Apply(Package[] packages)
     {
-        if(packages.Length==0) return Command(Operation.Disable,null,15000);
-        var set=Wire.Batch(packages.Select(p=>new RevisionFrame{json=p.Json,program=p.Program}).ToArray());
-        return Command(Operation.Activate,new Package(Guid.Empty,"set-v2",set),30000);
+        var set=packages.Length==0 ? null : await Task.Run(()=>Wire.Batch(
+            packages.Select(p=>new RevisionFrame{json=p.Json,program=p.Program}).ToArray()));
+        bool applied=set==null ? await Command(Operation.Disable,null,SceneTimeout)
+            : await Command(Operation.Activate,new Package(Guid.Empty,"set-v2",set),SceneTimeout);
+        if(applied) StartingScene=true;
+        return applied;
+    }
+    public async Task Resume(byte[] settings)
+    {
+        if(!await Command(Operation.Resume,new Package(Guid.Empty,"",settings),StartingScene?SceneTimeout:4000))
+            throw new IOException("Could not resume.");
+        if(!StartingScene) return;
+
+        // Resume is acknowledged inside Update, before Unity draws. Ignore the old
+        // signal and require two subsequent updates spanning a render opportunity.
+        Pending=true;
+        long until=Environment.TickCount64+SceneTimeout;
+        int previous=Tick(false),changes=0;
+        while(changes<2) {
+            await Task.Delay(20);
+            CheckRunning();
+            int pulse=Tick(false);
+            if(pulse<0) throw new IOException("Unity exited while starting the scene.");
+            if(ReadStatus(false)==Result.Fault) throw new IOException("Gameplay failed while starting the scene.");
+            if(Environment.TickCount64>=until) throw new TimeoutException("The scene did not start within two minutes.");
+            if(pulse>0 && pulse!=previous) { previous=pulse; changes++; }
+        }
+        StartingScene=false;
+        Pending=false;
+    }
+    void CheckRunning()
+    {
+        if(StopRequested) throw new OperationCanceledException("Scene loading stopped.");
+        if(session==IntPtr.Zero) throw new ObjectDisposedException(nameof(Player));
     }
     public async Task<bool> Command(Operation op,Package package=null,int timeout=4000)
     {
+        CheckRunning();
         if(Pending || (Frozen ? op==Operation.Pause : op!=Operation.Pause))
             throw new InvalidOperationException("Unexpected supervisor transition.");
         Pending=true;
@@ -68,7 +106,10 @@ internal sealed class Player : IDisposable
     {
         long until=Environment.TickCount64+ms;
         while(Tick(false)>=0) {
+            CheckRunning();
             var result=Status();
+            if(result==Result.Fault)
+                throw new IOException("Gameplay failed during the transition.");
             if(result!=Result.None) {
                 if(beforeFreeze!=null) await beforeFreeze();
                 if(pause) Freeze(true);
@@ -78,7 +119,7 @@ internal sealed class Player : IDisposable
             }
             if(Environment.TickCount64>=until) {
                 if(!Frozen) Freeze(true);
-                throw new TimeoutException("Player stopped responding.");
+                throw new TimeoutException(ms==SceneTimeout ? "Scene loading exceeded two minutes." : "Player stopped responding.");
             }
             await Task.Delay(16);
         }

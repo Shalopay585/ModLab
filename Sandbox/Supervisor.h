@@ -42,10 +42,11 @@ struct Session {
             check(log.get()!=INVALID_HANDLE_VALUE,"Player log");
             child=std::make_unique<Child>(profile,stage/"ModLab.exe",
                 L"-screen-fullscreen 0 -screen-width 1280 -screen-height 720 -logFile \""+
-                name.wstring()+L"\""
+                name.wstring()+L"\"",false
 #ifdef MODLAB_PRISM
-                ,false,base
+                ,base
 #endif
+                ,Child::Workload::Gameplay
                 );
         }
         pid=GetProcessId(child->process.get());

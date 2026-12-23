@@ -164,5 +164,6 @@
  </Grid>
  </Border>
  </Viewbox>
+ <ui:LoadingScreen x:Name="Loading" Visibility="Collapsed"/>
  </Grid>
 </Window>

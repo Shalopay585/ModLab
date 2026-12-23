@@ -75,6 +75,7 @@ internal partial class Panel : Window
         if(screen=="--preview-history") page=2;
         if(screen=="--preview-connection") page=4;
         if(screen=="--preview-queue") {page=6;generationTab=1;}
+        if(screen=="--preview-loading") ShowLoading("Preparing the first frames…","Research Station");
         notice="Press Esc to play. Your game pauses whenever this window opens.";
         Draw();
         State.Text="GAME PAUSED";
@@ -93,6 +94,7 @@ internal partial class Panel : Window
     public Panel()
     {
         InitializeComponent();
+        Loading.Stop.Click+=(_,_)=>StopLoading();
 #if MODLAB_VERSIONED
         WireServer();
         ReleaseLabel.Text="v"+LocalProof.Release;
@@ -145,12 +147,31 @@ internal partial class Panel : Window
             host?.Dispose();
         };
     }
+    void ShowLoading(string phase,string title=null)
+    {
+        if(Loading.Visibility!=Visibility.Visible) {
+            Loading.Scene.Text="ModLab";
+            Loading.Visibility=Visibility.Visible;
+        }
+        if(title!=null) Loading.Scene.Text=title;
+        Loading.Phase.Text=phase;
+        Loading.Stop.IsEnabled=player!=null && !player.StopRequested;
+    }
+    void StopLoading()
+    {
+        if(player==null || !Loading.Stop.IsEnabled) return;
+        player.StopRequested=true;
+        Loading.Stop.IsEnabled=false;
+        Loading.Phase.Text="Stopping the player…";
+    }
     async Task Launch()
     {
         confirm=false;
         playing=false;
         var old=player;
         player=null;
+        sceneName="Outdoor playground";
+        ShowLoading("Starting the isolated player…");
         old?.Dispose();
         State.Text="STARTING";
         notice="Checking Windows isolation and preparing the playground…";
@@ -158,35 +179,61 @@ internal partial class Panel : Window
         var fresh=await Task.Run(()=>new Player());
         if(closing) { fresh.Dispose(); return; }
         player=fresh;
+        ShowLoading("Opening the playground…");
         await player.Ready(recover?()=>desktop.ShowMenu(player.Pid):null);
         if(recover) {
             Lib.SafeMode(); recover=false;
             notice="Clean session. All mods are disabled.";
             return;
         }
+        desktop.BehindLoadingScreen(player.Pid);
         notice=null;
         await RestoreProfile();
         if(!closing) await Play();
     }
     async Task RestoreProfile()
     {
+        ShowLoading("Checking installed mods…");
         foreach(var entry in Lib.Installed.ToArray()) {
             if(!entry.Value.Enabled) continue;
-            try { Lib.Load(entry.Value.Id); }
+            try { await Task.Run(()=>Lib.Details(entry.Value.Id)); }
             catch {Lib.Installed[entry.Key]=entry.Value with {Enabled=false};notice="Incompatible mod disabled. Open Installed Mods to update it.";Lib.Save();}
+            if(closing) return;
+            if(player.StopRequested) throw new OperationCanceledException();
         }
         var destination=Lib.ResolveScene(Lib.Installed);
         if(destination!=Lib.Scene) { Lib.Scene=destination;Lib.Save(); }
         if(Lib.Active()==0) return;
         try {
-            if(!await player.Apply(Lib.ActiveSet(Lib.Installed))) throw new InvalidDataException("The saved set could not be restored.");
-        } catch { Lib.SafeMode(); throw; }
+            if(!await LoadScene(destination)) throw new InvalidDataException("The saved set could not be restored.");
+        } catch(OperationCanceledException) { throw; }
+        catch { if(!closing) Lib.SafeMode(); throw; }
     }
-    async Task Play()
+    string sceneName="Outdoor playground";
+    async Task<bool> LoadScene(Guid? destination)
+    {
+        ShowLoading("Checking scene files…");
+        var lib=Lib;
+        var slots=new Dictionary<Guid,Slot>(lib.Installed);
+        var packages=await Task.Run(()=>lib.ActiveSet(slots,destination));
+        return await ApplyScene(packages);
+    }
+    async Task<bool> ApplyScene(Package[] packages)
+    {
+        if(closing || player==null || player.StopRequested) throw new OperationCanceledException();
+        string title=packages.Select(p=>p.Metadata()).FirstOrDefault(m=>m.AddsScene || m.ReplacesScene)?.title??"Outdoor playground";
+        ShowLoading("Loading the scene…",title);
+        if(!await player.Apply(packages)) return false;
+        sceneName=title;
+        return true;
+    }
+    Task Play()=>Play(Lib.Scene);
+    async Task Play(Guid? destination)
     {
         if(player==null) throw new IOException("Could not resume.");
-        desktop.RestoreWindow(player.Pid);
-        if(!await player.Command(Operation.Resume,new Package(Guid.Empty,"",Lib.ResumeSettings()))) throw new IOException("Could not resume.");
+        if(player.StartingScene) ShowLoading("Preparing the first frames…",sceneName);
+        desktop.RestoreWindow(player.Pid,player.StartingScene);
+        await player.Resume(Lib.ResumeSettings(destination));
         playing=true;
         lastBeat=Environment.TickCount64;
         desktop.FocusPlayer(player.Pid);
@@ -195,6 +242,7 @@ internal partial class Panel : Window
     }
     async void Toggle(object sender,RoutedEventArgs e)
     {
+        if(Loading.Visibility==Visibility.Visible) { StopLoading(); return; }
         if(player==null || busy || closing) return;
         confirm=false;
         if(playing) {
@@ -236,10 +284,12 @@ internal partial class Panel : Window
         try { await action(); }
         catch(Exception e) {
             if(closing) return;
-            if(player==null || player.Pending || !player.Frozen)
+            if(player?.StopRequested==true) Failed("Scene loading stopped.");
+            else if(player==null || player.Pending || !player.Frozen)
                 Failed(e.Message);
             else notice=e is System.Net.Http.HttpRequestException ? "Connection failed. Check the host." : e.Message;
         } finally {
+            Loading.Visibility=Visibility.Collapsed;
             busy=false;
             if(!closing) Draw();
         }
@@ -261,7 +311,7 @@ internal partial class Panel : Window
                         await Act(async ()=>{
                             await desktop.ShowMenu(player.Pid);
                             if(closing) return;
-                            if(!await player.Command(Operation.Pause) || !await player.Apply(Array.Empty<Package>()))
+                            if(!await player.Command(Operation.Pause) || !await ApplyScene(Array.Empty<Package>()))
                                 throw new IOException("The current set could not be stopped.");
                             Lib.SafeMode(); notice="A gameplay error stopped the active set. Re-enable mods individually.";
                         });
@@ -382,7 +432,7 @@ internal partial class Panel : Window
         }
         if(!packages.Select(p=>p.Id).SequenceEqual(Lib.ActiveSet(Lib.Installed).Select(p=>p.Id))) {
             notice="Loading the new set and checking placement…";UpdateStatus();
-            if(player!=null && !await player.Apply(packages)) throw new InvalidDataException("Change rejected. Previous set retained.");
+            if(player!=null && !await ApplyScene(packages)) throw new InvalidDataException("Change rejected. Previous set retained.");
         }
         Lib.Scene=destination;
         Lib.Installed=next;
@@ -404,7 +454,7 @@ internal partial class Panel : Window
     async Task SwitchProfile(Host target,bool stay=false)
     {
         try {
-            if(player!=null && Lib.Active()!=0 && !await player.Apply(Array.Empty<Package>()))
+            if(player!=null && Lib.Active()!=0 && !await ApplyScene(Array.Empty<Package>()))
                 throw new IOException("Could not release the current profile.");
             target.Select();
         } catch {target.Dispose();throw;}
@@ -664,17 +714,14 @@ internal partial class Panel : Window
     async Task Enter(Guid? destination)
     {
         if(player==null || Lib.Scene==destination) return;
-        var next=Lib.ActiveSet(Lib.Installed,destination);
-        notice="Loading scene and checking the spawn point…";
-        UpdateStatus();
-        if(!await player.Apply(next)) {
+        if(!await LoadScene(destination)) {
             notice="Could not enter this scene. Check its geometry and spawn point. Previous scene retained.";
             return;
         }
+        notice=null;
+        await Play(destination);
         Lib.Scene=destination;
         Lib.Save();
-        notice=null;
-        await Play();
     }
     void Scenes()
     {

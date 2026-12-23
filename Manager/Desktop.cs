@@ -176,7 +176,14 @@ internal sealed class Desktop : IDisposable
         // Process SW_HIDE while the Unity message queue is still alive.
         for(int i=0;i<12 && IsWindowVisible(game);i++) await Task.Delay(10);
     }
-    public void RestoreWindow(int pid)
+    public void BehindLoadingScreen(int pid)
+    {
+        // Unity needs a visible swap chain to prepare the first frame. Queue the
+        // placement behind the manager without waiting for Unity's message pump.
+        const int asyncPosition=0x4000, keepOwnerOrder=0x200, noActivate=0x10, noMove=2, noSize=1;
+        if(FindGame(pid)) SetWindowPos(game,owner,0,0,0,0,asyncPosition|keepOwnerOrder|noActivate|noMove|noSize);
+    }
+    public void RestoreWindow(int pid,bool loading)
     {
         if(!parked || game==0 || Owner(game)!=pid) return;
         if(manager.WindowState==WindowState.Minimized) ShowWindowAsync(game,7);
@@ -186,6 +193,7 @@ internal sealed class Desktop : IDisposable
             if(manager.WindowState==WindowState.Normal && GetWindowRect(owner,out var r))
                 SetWindowPos(game,0,r.Left,r.Top,r.Right-r.Left,r.Bottom-r.Top,0x4000|0x10|0x4);
         }
+        if(loading) BehindLoadingScreen(pid);
     }
     public void FocusPlayer(int pid)
     {

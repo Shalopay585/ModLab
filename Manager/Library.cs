@@ -105,12 +105,12 @@ internal sealed class Library
     internal static string SettingKey(Guid family,Option o)=>family.ToString("N")+"/"+o.Kind+"/"+o.Id;
     internal string Setting(Guid family,Option o)=>
         TuningValues.TryGetValue(SettingKey(family,o),out var value) && o.Valid(value)?value:o.Default;
-    internal byte[] ResumeSettings() {
+    internal byte[] ResumeSettings(Guid? destination) {
         if(TuningValues.Count==0)return Array.Empty<byte>();
         var changes=new List<Adjustment>();
         foreach(var pair in Installed.Where(p=>p.Value.Enabled)) {
             var data=Details(pair.Value.Id);
-            if(!data.AppliesTo(Scene?.ToString("N")))continue;
+            if(!data.AppliesTo(destination?.ToString("N")))continue;
             foreach(var option in Option.Parse(data.settings)) {
                 string value=Setting(pair.Key,option);
                 if(value!=option.Default)changes.Add(new Adjustment{family=data.Identity(),id=option.Id,value=value});
@@ -122,7 +122,7 @@ internal sealed class Library
     public Dictionary<Guid,bool> Changes {get;set;}=new();
     public Guid? Scene {get;set;}
     public Guid? ResolveScene(Dictionary<Guid,Slot> slots) =>
-        Scene is Guid id && slots.TryGetValue(id,out var slot) && slot.Enabled && Load(slot.Id).Verify().AddsScene ? id : null;
+        Scene is Guid id && slots.TryGetValue(id,out var slot) && slot.Enabled && Details(slot.Id).AddsScene ? id : null;
     public int Active()=>Installed.Values.Count(s=>s.Enabled);
     public Guid Family(Guid id)=>History.FirstOrDefault(j=>j.Id==id)?.Family()??id;
     public Job Draft(Guid? id,Guid? parent)=>History.FirstOrDefault(j=>j.Id==id && j.Parent==parent &&
@@ -253,7 +253,7 @@ internal sealed class Library
     public bool Cached(Guid id)=>File.Exists(PathOf(id));
     // Cache only lightweight metadata for scrolling. Review, export and activation
     // always reopen the package and check the actual bytes.
-    readonly Dictionary<Guid,(long Length,DateTime Time,Manifest Meta)> cards=new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,(long Length,DateTime Time,Manifest Meta)> cards=new();
     public Manifest Details(Guid id,bool trash=false)
     {
         var path=PathOf(id);
@@ -303,7 +303,7 @@ internal sealed class Library
     {
         package.Verify();
         WritePackage(package,PathOf(package.Id),true);
-        cards.Remove(package.Id);
+        cards.TryRemove(package.Id,out _);
         if(!Pending.Contains(package.Id)) Pending.Add(package.Id);
         Review=package.Id;
         Save();

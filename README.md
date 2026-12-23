@@ -2,6 +2,10 @@
 
 A Windows tabletop and gameplay sandbox built with Unity. Describe a change in **Create**, watch **Generations → Running**, open **For review**, then choose **Apply**. Esc opens the manager. Installed mods remain available offline. Generating or updating one needs a connected authoring server.
 
+## Enter a scene
+
+Open **Scenes** and choose **Enter**. The animated screen stays up while the manager checks files and Unity prepares the first frames. Large scenes can take a while. **Esc** during loading stops the player and returns to recovery. An interrupted trip keeps the previous destination selected. During play, **Esc** still pauses and opens the manager.
+
 ## Tune a mod
 
 Open **Mod Settings** or choose **Configure** on a configurable installed mod. Adjust values or rebind controls and resume with Esc. The changes are local and work offline. Reset to defaults restores the author's choices. Older mods keep their original controls until authored with settings. The manager warns about shared bindings it knows about.
@@ -63,7 +67,7 @@ Use a short checkout path on Windows x64. Install Git for Windows, PowerShell 7.
 From the repository root, run the following in PowerShell.
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.8.2
+pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.8.3
 .\ModLab.cmd
 ```
 
