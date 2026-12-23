@@ -105,6 +105,34 @@ static partial class Author
             throw new ModelIssue("Check model briefs, unique identifiers, public subjects and part limits.");
     }
 
+    // ModelGuard reports this only when its Blender child exited without an issue.
+    // Guard setup, isolation and protocol failures must still stop the job.
+    static bool BlenderExited(string error) {
+        const string prefix="Blender exited ";
+        return error.StartsWith(prefix,StringComparison.Ordinal) &&
+            uint.TryParse(error.AsSpan(prefix.Length).TrimEnd(),System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out var code) && code!=0;
+    }
+
+    static void CheckBakeExit(string dir,int exit,string error,CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        if(exit==0) return;
+        if(exit==2) throw new ModelIssue(Plain(error,1000));
+        File.WriteAllText(Path.Combine(dir,"guard.log"),error);
+        if(exit==1 && BlenderExited(error))
+            throw new PreviewUnavailable("Blender exited during the model bake.");
+        throw new InvalidDataException("Isolated Blender failed. See the private model diagnostics.");
+    }
+
+    static string? BakeFeedback(string dir) {
+        var issue=Path.Combine(dir,"issue.txt");
+        if(File.Exists(issue)) return Plain(File.ReadAllText(issue),320);
+        var guard=new FileInfo(Path.Combine(dir,"guard.log"));
+        return guard is {Exists:true,Length:>0 and <=64} && BlenderExited(File.ReadAllText(guard.FullName))
+            ? "Recover: Blender crashed during baking. Simplify the geometry and return a revised script."
+            : null;
+    }
+
     // Approval covers the exact immutable JSON sent over the pipe. Never read code from disk to execute it.
     static async Task<string> BuildAsset(string dir,string json,int pixels,CancellationToken token) {
         await Studios.WaitAsync(token);
@@ -123,12 +151,7 @@ static partial class Author
             } catch(OperationCanceledException) when(!token.IsCancellationRequested) {
                 throw new PreviewUnavailable("Isolated Blender timed out while baking the model.");
             }
-            string error=await guard.Errors;
-            if(proc.ExitCode==2) throw new ModelIssue(Plain(error,1000));
-            if(proc.ExitCode!=0) {
-                File.WriteAllText(Path.Combine(dir,"guard.log"),error);
-                throw new InvalidDataException("Isolated Blender failed. See the private model diagnostics.");
-            }
+            CheckBakeExit(dir,proc.ExitCode,await guard.Errors,token);
             var data=buffer.ToArray();
             try { ModelAsset.Verify(data); }
             catch(Exception e) when(e is InvalidDataException or EndOfStreamException) {
@@ -446,9 +469,9 @@ static partial class Author
                                 try {
                                     var raw=File.ReadAllText(scriptPath);
                                     if(JsonSerializer.Deserialize<ModelRecipe>(raw) is {python:not null} saved) {
-                                        var issue=Path.Combine(dir,"issue.txt");
-                                        replay=!File.Exists(issue);
-                                        recover=new(saved,replay?"":Plain(File.ReadAllText(issue),320));
+                                        var feedback=BakeFeedback(dir);
+                                        replay=feedback==null;
+                                        recover=new(saved,feedback??"");
                                     } else shapes??=JsonSerializer.Deserialize<Geometry>(raw);
                                 } catch(JsonException) {Record("model-recovery","Incomplete recipe");}
                             } else if(new FileInfo(path) is {Exists:true,Length:>0 and <=540000}) {
@@ -483,7 +506,9 @@ static partial class Author
                     result=await Construct(request,key,root,job,kit,Record,ct,shapes,freeze.Token);
                 else try {
                     result=await Sculpt(library,request,key,root,job,observations,kit,recover?.prior??prior,Status,Record,ct,recover?.feedback??"",replay,freeze.Token);
-                } catch(Exception e) when(!ct.IsCancellationRequested && !freeze.IsCancellationRequested && e is ModelIssue or PreviewUnavailable) {
+                } catch(Exception e) when(!ct.IsCancellationRequested && e is ModelIssue or PreviewUnavailable) {
+                    if(freeze.IsCancellationRequested)
+                        throw new ModelIssue("Design ended while modeling "+request.id+". Preserve finished models.");
                     Record("asset-fallback",e.Message);
                     Status("Building a procedural replacement for "+request.id+" and checking it independently");
                     result=await Construct(request,key,root,job,kit,Record,ct,null,freeze.Token);

@@ -76,6 +76,23 @@ static partial class Author
         var prior=Directory.CreateTempSubdirectory("ModLab-resume-");
         try {
             var root=prior.FullName;
+            const string crash="Blender exited 3221225477\r\n";
+            check(BakeFeedback(root)==null,"uninterrupted recipe can replay");
+            try {
+                CheckBakeExit(root,1,crash,default);
+                throw new Exception("Blender crash accepted");
+            } catch(PreviewUnavailable) {
+                check(BakeFeedback(root)?.StartsWith("Recover:",StringComparison.Ordinal)==true,
+                    "native crash selects asset fallback and requests revision on resume");
+            }
+            try {
+                CheckBakeExit(root,1,"Blender exited 1 unexpected",default);
+                throw new Exception("guard failure accepted");
+            } catch(InvalidDataException) {check(true,"unexpected guard failure remains fatal");}
+            try {
+                CheckBakeExit(root,1,crash,new CancellationToken(true));
+                throw new Exception("cancelled bake accepted");
+            } catch(OperationCanceledException) {check(true,"cancelled bake skips fallback");}
             var series=Guid.NewGuid();
             var interrupted=new Job(series,"",DateTimeOffset.UtcNow,"Interrupted",true,"gameplay","test",Series:series,CanResume:true);
             var retry=interrupted with {Id=Guid.NewGuid(),Resume=series,Complete=false};

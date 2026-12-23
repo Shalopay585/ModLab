@@ -46,6 +46,8 @@ For manager checks, compare square, 3:2 and panoramic covers in Scenes, Installe
 
 A screened request can start modeling while gameplay is being authored. Jobs have independent budgets and cancellation. Preserve the owner’s selected revision when updating. Save the source, model recipes, notes and validation results in the mod’s private workspace. Never commit them to this repository.
 
+If Blender exits during a bake without writing a model issue, ModelGuard reports `Blender exited <unsigned code>` in the model's `guard.log`. The server tries an independently reviewed procedural replacement for that model while design time remains. Continue draft requests a revised script for a matching unfinished recipe with this diagnostic. Guard setup and protocol failures remain fatal. Run the staged host with `--check-iteration` to exercise the simulated access violation (3221225477), draft recovery, cancellation and guard errors.
+
 ## Build, check and release
 
 1. Use the numbered build in the README. The first build creates a local publisher. It stages an isolated copy of the game, weaves gameplay routes, bakes lighting, builds the player and packages the two matching distributions. Later builds require a higher version. Use `-StageOnly` to defer switching an existing installation.
