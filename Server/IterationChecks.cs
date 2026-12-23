@@ -193,7 +193,8 @@ static partial class Author
         ValidateRequests(ten);
         try { ValidateRequests([..ten,new("Extra","Additional prop",[],[])]);throw new Exception("Oversized set accepted."); }
         catch(ModelIssue) {}
-        Check(Artists.CurrentCount==10 && Studios.CurrentCount==2,"ten independent artist slots, two Blender processes");
+        Check(Artists.CurrentCount==10 && Studios.CurrentCount==2 && CpuPreviews.CurrentCount==2,
+            "ten independent artist slots, two Blender processes and two CPU preview slots");
         // One triangle, three aligned 128px material maps. Exercise the actual binary reader before
         // and after fitting a tight test package. The source bytes must survive for a later update.
         using var buffer=new MemoryStream();

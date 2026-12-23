@@ -15,6 +15,13 @@ from mathutils import Vector
 scratch = Path(os.environ['MODLAB_SCRATCH'])
 
 
+def phase(index):
+    # Best-effort diagnostics for a native crash, never a validation signal.
+    path = scratch / 'phase.bin'
+    if path.exists():
+        path.write_bytes(bytes([index]))
+
+
 def require(ok, text):
     if not ok:
         raise ValueError(text)
@@ -24,7 +31,6 @@ def evaluate():
     if bpy.context.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     bpy.context.view_layer.update()
-    graph = bpy.context.evaluated_depsgraph_get()
     originals = [o for o in bpy.context.view_layer.objects if not o.hide_render and
                  o.type in {'MESH', 'CURVE', 'SURFACE', 'FONT', 'META'}]
     require(0 < len(originals) <= 128, 'Leave 1 to 128 visible model objects.')
@@ -37,9 +43,13 @@ def evaluate():
     nodes, materials, chunks = {}, [], []
     total = 0
     for obj in originals:
+        # Linking objects and applying modifiers invalidate evaluated RNA pointers.
+        # Snapshot everything needed before mutating the scene again.
+        graph = bpy.context.evaluated_depsgraph_get()
         src = obj.evaluated_get(graph)
         mesh = bpy.data.meshes.new_from_object(src, preserve_all_data_layers=True, depsgraph=graph)
         matrix = src.matrix_world.copy()
+        slots = [s.material.original if s.material else None for s in src.material_slots]
         pivot = matrix.translation.copy()
         matrix.translation = Vector()
         mesh.transform(matrix)
@@ -66,7 +76,7 @@ def evaluate():
         if not mesh.materials:
             mesh.materials.append(bpy.data.materials.new('Fallback'))
         for index,slot in enumerate(sorted({t.material_index for t in mesh.loop_triangles})):
-            mat = src.material_slots[slot].material if slot < len(src.material_slots) else mesh.materials[slot]
+            mat = slots[slot] if slot < len(slots) else mesh.materials[slot]
             if mat is None:
                 mat = bpy.data.materials.new('Fallback')
             mesh.materials[slot] = mat
@@ -74,18 +84,24 @@ def evaluate():
                 materials.append(mat)
             part = name[:24]+'_slot'+str(index) if index else name
             chunks.append((node, part, nodes[obj] if index else parent, materials.index(mat), slot))
-    # Match Studio's winding test before spending time on UVs and material baking.
-    issues = []
+    # Bevels and mirrored modifiers can leave a few split normals facing through
+    # their own face. Repair those corners before baking the tangent normal map.
     for obj in originals:
         mesh = chunks[nodes[obj][0]][0].data
+        repair = set()
         for t in mesh.loop_triangles:
             if t.area <= 1.e-14:
                 continue
-            normals = sum((mesh.corner_normals[j].vector for j in t.loops), Vector())
-            if t.normal.dot(normals) <= 0:
-                issues.append(obj.name + " face " + str(t.polygon_index))
-                break
-    require(not issues, "Fix winding or split normals on " + ", ".join(issues[:16]))
+            if t.normal.dot(sum((mesh.corner_normals[j].vector for j in t.loops), Vector())) <= 0:
+                repair.add(t.polygon_index)
+        if repair:
+            normals = [n.vector.copy() for n in mesh.corner_normals]
+            for index in repair:
+                face = mesh.polygons[index]
+                for j in face.loop_indices:
+                    normals[j] = face.normal.copy()
+            mesh.normals_split_custom_set(normals)
+            mesh.update()
     for obj in originals:
         obj.hide_render = True
         obj.hide_set(True)
@@ -177,7 +193,9 @@ def maps(materials, size):
 
 
 def export(keep, shape_only=False):
+    phase(3)
     objects, chunks, materials, total = evaluate()
+    phase(4)
     layout(objects, keep)
     size = int(sys.argv[-1])
     while 12*size*size*len(materials)+total*144+16384 > 24*1024**2:
@@ -191,16 +209,21 @@ def export(keep, shape_only=False):
             write('I',64)
             buf.write(bytes(64*64*12))
     else:
+        phase(5)
         for arrays in maps(materials, size):
             write('I',size)
             for a in arrays:
                 buf.write(a.tobytes())
+    phase(6)
     write('I',len(chunks))
     def unity(v):
         return v.x,v.z,v.y
+    last_node = None
     for node,name,parent,mat,slot in chunks:
         mesh = node.data
-        mesh.calc_tangents()
+        if node != last_node:
+            mesh.calc_tangents()
+            last_node = node
         uv = mesh.uv_layers.active.data
         triangles = [t for t in mesh.loop_triangles if t.material_index == slot and t.area > 1.e-14]
         require(triangles, 'Empty or degenerate geometry on '+name)
@@ -210,23 +233,45 @@ def export(keep, shape_only=False):
         write('ii3fI',parent[0] if parent else -1,mat,
               *unity(node.location-(parent[1] if parent else Vector())),3*len(triangles))
         for tri in triangles:
-            for j in reversed(tri.loops):
+            face = tri.normal
+            require(face.length_squared > .98, 'Degenerate triangle on '+name)
+            corners = [mesh.corner_normals[j].vector.copy() for j in tri.loops]
+            flat = not (face.dot(sum(corners, Vector())) > 0)
+            for j,normal in zip(reversed(tri.loops),reversed(corners)):
                 loop = mesh.loops[j]
-                write('12f',*unity(mesh.vertices[loop.vertex_index].co),*unity(mesh.corner_normals[j].vector),
-                      *unity(loop.tangent),-loop.bitangent_sign,*uv[j].uv)
+                tangent = loop.tangent.copy()
+                sign = loop.bitangent_sign
+                if flat or not .98 <= normal.length_squared <= 1.02:
+                    normal = face
+                    tangent -= normal * tangent.dot(normal)
+                    tangent.normalize()
+                if not .98 <= tangent.length_squared <= 1.02 or abs(tangent.dot(normal)) > .999:
+                    # Collapsed UV corners have no unique tangent. Use the
+                    # longest projected edge, never a zero vector or NaN.
+                    a,b,c = (mesh.vertices[v].co for v in tri.vertices)
+                    edge = max((b-a,c-a,c-b), key=lambda e:e.length_squared)
+                    tangent = (edge - normal * normal.dot(edge)).normalized()
+                    if tangent.length_squared < .98:
+                        tangent = normal.orthogonal().normalized()
+                write('12f',*unity(mesh.vertices[loop.vertex_index].co),*unity(normal),
+                      *unity(tangent),1 if sign < 0 else -1,*uv[j].uv)
     (scratch/'asset.bin').write_bytes(buf.getvalue())
+    phase(7)
 
 
 try:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     os.chdir(scratch)
+    phase(1)
     import zipfile
     root = Path(__file__).parent
-    with zipfile.ZipFile(root / 'modules.zip') as modules:
-        modules.extractall(scratch / 'modules')
+    if (root / 'modules.zip').is_file():
+        with zipfile.ZipFile(root / 'modules.zip') as modules:
+            modules.extractall(scratch / 'modules')
     sys.path[:0] = [str(root), str(scratch / 'modules')]
     spec = json.loads(Path(__file__).with_name('model.json').read_bytes())
     scope = {'__name__':'__main__','bpy':bpy,'np':np,'keep_uv':False}
+    phase(2)
     exec(compile(spec['python'], 'specialist.py', 'exec'), scope)
     export(scope['keep_uv'], spec.get('shapeOnly', False))
 except BaseException as error:

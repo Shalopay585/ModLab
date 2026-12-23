@@ -69,7 +69,7 @@ static partial class Author
         try {
             var available=kit.Snapshot();
             string Input(string mode)=>JsonSerializer.Serialize(new {
-                rules=Read("Model.md"),mode,request.id,request.brief,request.parts,observations,shared,prior,feedback,pixels,timing=Timing(job),
+                rules=ModelRules(),mode,request.id,request.brief,request.parts,observations,shared,prior,feedback,pixels,timing=Timing(job),
                 helpers=available.Values.Select(body=>body.Split('\n')[0])
             });
             if(prior!=null && !feedback.StartsWith("Recover:",StringComparison.Ordinal)) {
@@ -94,6 +94,7 @@ static partial class Author
     sealed class ModelIssue(string message):Exception(message);
     static readonly SemaphoreSlim Artists=new(10,10);
     static readonly SemaphoreSlim Studios=new(2,2);
+    static readonly SemaphoreSlim CpuPreviews=new(2,2);
     static bool Identifier(string s)=>s!=null && Regex.IsMatch(s,@"\A[A-Za-z][A-Za-z0-9_]{0,31}\z");
 
     static void ValidateRequests(ModelRequest[] requests) {
@@ -107,11 +108,20 @@ static partial class Author
 
     // ModelGuard reports this only when its Blender child exited without an issue.
     // Guard setup, isolation and protocol failures must still stop the job.
-    static bool BlenderExited(string error) {
+    static string? CrashPhase(string error) {
         const string prefix="Blender exited ";
-        return error.StartsWith(prefix,StringComparison.Ordinal) &&
-            uint.TryParse(error.AsSpan(prefix.Length).TrimEnd(),System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture,out var code) && code!=0;
+        if(!error.StartsWith(prefix,StringComparison.Ordinal))return null;
+        var fields=error[prefix.Length..].TrimEnd().Split(' ');
+        if(!uint.TryParse(fields[0],System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out var code) || code==0)return null;
+        return fields switch {
+            [_]=>"baking", // Older guards had no phase byte.
+            [_, "stage", "0"]=>"startup", [_, "stage", "1"]=>"library setup",
+            [_, "stage", "2"]=>"script execution", [_, "stage", "3"]=>"modifier evaluation",
+            [_, "stage", "4"]=>"UV layout", [_, "stage", "5"]=>"material baking",
+            [_, "stage", "6"]=>"tangent and mesh export", [_, "stage", "7"]=>"shutdown",
+            _=>null
+        };
     }
 
     static void CheckBakeExit(string dir,int exit,string error,CancellationToken token) {
@@ -119,8 +129,10 @@ static partial class Author
         if(exit==0) return;
         if(exit==2) throw new ModelIssue(Plain(error,1000));
         File.WriteAllText(Path.Combine(dir,"guard.log"),error);
-        if(exit==1 && BlenderExited(error))
-            throw new PreviewUnavailable("Blender exited during the model bake.");
+        if(exit==1 && error.TrimEnd()=="Blender bake timed out")
+            throw new PreviewUnavailable("Isolated Blender timed out while baking the model.");
+        if(exit==1 && CrashPhase(error) is string phase)
+            throw new BakeCrash(phase);
         throw new InvalidDataException("Isolated Blender failed. See the private model diagnostics.");
     }
 
@@ -128,17 +140,27 @@ static partial class Author
         var issue=Path.Combine(dir,"issue.txt");
         if(File.Exists(issue)) return Plain(File.ReadAllText(issue),320);
         var guard=new FileInfo(Path.Combine(dir,"guard.log"));
-        return guard is {Exists:true,Length:>0 and <=64} && BlenderExited(File.ReadAllText(guard.FullName))
-            ? "Recover: Blender crashed during baking. Simplify the geometry and return a revised script."
-            : null;
+        if(guard is not {Exists:true,Length:>0 and <=64})return null;
+        string message=File.ReadAllText(guard.FullName);
+        var phase=message.TrimEnd()=="Blender bake timed out"?"baking":CrashPhase(message);
+        return phase==null?null:$"Recover: Blender failed during {phase}. Simplify expensive operations and return a revised script.";
     }
 
     // Approval covers the exact immutable JSON sent over the pipe. Never read code from disk to execute it.
     static async Task<string> BuildAsset(string dir,string json,int pixels,CancellationToken token) {
+        try {return await Bake(dir,json,pixels,false,token);}
+        catch(BakeCrash) when(!token.IsCancellationRequested) {
+            // A fresh container, same reviewed input, no parallel Blender evaluation.
+            File.Move(Path.Combine(dir,"guard.log"),Path.Combine(dir,"guard-first.log"),true);
+            return await Bake(dir,json,pixels,true,token);
+        }
+    }
+
+    static async Task<string> Bake(string dir,string json,int pixels,bool serial,CancellationToken token) {
         await Studios.WaitAsync(token);
         try {
-            using var interval=AgentTimeline.Start("Blender",token);
-            await using var guard=new StagedGuard(false,token,Blender(),pixels);
+            using var interval=AgentTimeline.Start("Blender",token,serial?"Retry bake with one thread":"Bake geometry and maps");
+            await using var guard=new StagedGuard(false,token,Blender(),pixels,serial);
             var proc=guard.Child;
             using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
             limit.CancelAfter(TimeSpan.FromSeconds(165));
@@ -149,6 +171,7 @@ static partial class Author
                 await proc.StandardInput.FlushAsync(limit.Token);
                 await Task.WhenAll(read,proc.WaitForExitAsync(limit.Token));
             } catch(OperationCanceledException) when(!token.IsCancellationRequested) {
+                File.WriteAllText(Path.Combine(dir,"guard.log"),"Blender bake timed out");
                 throw new PreviewUnavailable("Isolated Blender timed out while baking the model.");
             }
             CheckBakeExit(dir,proc.ExitCode,await guard.Errors,token);
@@ -164,21 +187,34 @@ static partial class Author
     }
 
     static readonly AsyncLocal<string?> BlenderPath=new();
-    static async Task<string> Capabilities(Action<string> stage,CancellationToken token) {
+    static readonly AsyncLocal<bool> NativeOnly=new();
+    static string ModelRules() {
+        string rules=Read("Model.md");
+        if(!NativeOnly.Value)return rules;
+        return rules[..rules.IndexOf("## Installed tools",StringComparison.Ordinal)]+
+            "Only Blender built-ins, bmesh, mathutils and NumPy are available. Avoid external modules and Forge.\n\n"+
+            rules[rules.IndexOf("The shared field",StringComparison.Ordinal)..];
+    }
+    static async Task<(string path,bool nativeOnly)> Capabilities(Action<string> stage,CancellationToken token) {
+        string path;
         try {
-            string path=File.Exists(Path.Combine(AppContext.BaseDirectory,"portable"))?Portable.Discover()??"":Blender();
-            if(!Path.IsPathFullyQualified(path) || !File.Exists(path) || !Path.GetFileName(path).Equals("blender.exe",StringComparison.OrdinalIgnoreCase)) return "";
+            path=File.Exists(Path.Combine(AppContext.BaseDirectory,"portable"))?Portable.Discover()??"":Blender();
+            if(!Path.IsPathFullyQualified(path) || !File.Exists(path) || !Path.GetFileName(path).Equals("blender.exe",StringComparison.OrdinalIgnoreCase)) return ("",false);
             var version=FileVersionInfo.GetVersionInfo(path);
-            if(version.FileMajorPart!=5 || version.FileMinorPart<3) return "";
+            if(version.FileMajorPart!=5 || version.FileMinorPart<3) return ("",false);
+        } catch(Exception) when(!token.IsCancellationRequested) {return ("",false);}
+        try {
             var modules=Path.Combine(folder,"modules.zip");
             if(!File.Exists(modules)) {
                 stage("Preparing pinned Blender libraries");
                 await Task.Run(()=>Portable.Libraries(modules),token).WaitAsync(token);
             }
             using var zip=System.IO.Compression.ZipFile.OpenRead(modules);
-            if(new[]{"blender_cad","mesh_workbench","trimesh"}.Any(n=>zip.GetEntry(n+"/__init__.py")==null)) return "";
-            return path;
-        } catch(Exception) when(!token.IsCancellationRequested) {return "";}
+            if(new[]{"blender_cad","mesh_workbench","trimesh"}.All(n=>zip.GetEntry(n+"/__init__.py")!=null))
+                return (path,false);
+        } catch(Exception) when(!token.IsCancellationRequested) { }
+        stage("Optional modeling libraries unavailable. Using Blender's built-in tools");
+        return (path,true);
     }
 
     static string Blender() {
@@ -191,26 +227,32 @@ static partial class Author
         return path;
     }
 
-    sealed class PreviewUnavailable(string message):Exception(message);
+    class PreviewUnavailable(string message):Exception(message);
+    sealed class BakeCrash(string phase):PreviewUnavailable("Blender exited during "+phase+".");
 
     static async Task RenderViews(Func<bool,Task> render,Action<string> stage,Action<string,string> log,CancellationToken token) {
         try {await render(false);}
         catch(PreviewUnavailable e) when(!token.IsCancellationRequested) {
             log("preview-retry",e.Message);
-            stage("Retrying model views at lower resolution using the same mesh");
+            stage("Rendering the same verified Blender mesh with the CPU preview worker");
             token.ThrowIfCancellationRequested();
             await render(true);
         }
     }
 
+    static long studioRetryAfter;
     static async Task<string[]> RunStudio(string dir,string phase,string[] focus,string[] required,string approvedHash,
-        bool reduced,CancellationToken token) {
-        await Studios.WaitAsync(token);
+        bool cpu,CancellationToken token) {
+        var slots=cpu?CpuPreviews:Studios;
+        await slots.WaitAsync(token);
         try {
-            using var interval=AgentTimeline.Start("Studio",token,(reduced?"Retry ":"Render ")+
+            if(!cpu && Environment.TickCount64<Interlocked.Read(ref studioRetryAfter))
+                throw new PreviewUnavailable("Blender startup is cooling down after a stall.");
+            using var interval=AgentTimeline.Start("Studio",token,(cpu?"CPU preview: ":"Render ")+
                 (phase=="shape"?"shape and pose views":"materials and lighting"));
-            var info=new ProcessStartInfo(Blender()) {
-                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=dir,
+            string target=cpu?Directory.CreateDirectory(Path.Combine(dir,phase+"-cpu-"+Guid.NewGuid().ToString("N"))).FullName:dir;
+            var info=new ProcessStartInfo(cpu?Environment.ProcessPath!:Blender()) {
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=target,RedirectStandardInput=true,
                 RedirectStandardOutput=true,RedirectStandardError=true
             };
             foreach(string name in info.Environment.Keys.ToArray())
@@ -218,26 +260,38 @@ static partial class Author
                     "ProgramFiles","ProgramFiles(x86)","SystemDrive","NUMBER_OF_PROCESSORS"}.Contains(name,StringComparer.OrdinalIgnoreCase))
                     info.Environment.Remove(name);
             info.Environment["PATH"]=Environment.SystemDirectory;
-            info.Environment["BLENDER_USER_RESOURCES"]=Path.Combine(dir,"settings");
-            if(reduced) info.Environment["MODLAB_SMALL_VIEWS"]="1";
-            foreach(string arg in new[]{"-b","--factory-startup","--disable-autoexec","-t","4","--python-exit-code","1",
-                "-P",Path.Combine(folder,"Studio.py"),"--",phase,approvedHash,focus.Length.ToString()}) info.ArgumentList.Add(arg);
+            if(cpu) {
+                if(Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet",StringComparison.OrdinalIgnoreCase))
+                    info.ArgumentList.Add(typeof(Author).Assembly.Location);
+                else info.Environment["DOTNET_ROOT"]=Path.GetFullPath(@"..\..\..",System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory());
+                info.ArgumentList.Add("--model-views");
+            } else {
+                info.Environment["BLENDER_USER_RESOURCES"]=Path.Combine(dir,"settings");
+                foreach(string arg in new[]{"-b","--factory-startup","--disable-autoexec","-t","4","--python-exit-code","1",
+                    "-P",Path.Combine(folder,"Studio.py"),"--"}) info.ArgumentList.Add(arg);
+            }
+            foreach(string arg in new[]{phase,approvedHash,focus.Length.ToString()}) info.ArgumentList.Add(arg);
             foreach(var name in focus.Concat(required)) info.ArgumentList.Add(name);
             using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
             var idle=TimeSpan.FromSeconds(phase=="shape"?30:75);
             limit.CancelAfter(TimeSpan.FromSeconds(phase=="shape"?90:150));
             using var progress=CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
-            progress.CancelAfter(idle);
+            // No scene or shaders are needed to reach the initial Python marker.
+            progress.CancelAfter(TimeSpan.FromSeconds(cpu?30:15));
             using var proc=new Process {StartInfo=info};
             try {
                 if(!proc.Start())throw new PreviewUnavailable("Blender preview could not start.");
+                proc.StandardInput.Close();
             } catch(System.ComponentModel.Win32Exception) {throw new PreviewUnavailable("Blender preview could not start.");}
             var timer=Stopwatch.StartNew();
+            bool started=false;
             async Task<string> Drain(StreamReader reader,bool track) {
                 var trace=new System.Text.StringBuilder();
                 while(await reader.ReadLineAsync() is string line) {
-                    if(track && line.StartsWith("MODLAB_PREVIEW ",StringComparison.Ordinal))
+                    if(track && line.StartsWith("MODLAB_PREVIEW ",StringComparison.Ordinal)) {
+                        started=true;
                         progress.CancelAfter(idle);
+                    }
                     if(trace.Length<65536)trace.Append(timer.ElapsedMilliseconds).Append("ms ").AppendLine(line);
                 }
                 return trace.ToString();
@@ -252,21 +306,30 @@ static partial class Author
                 await proc.WaitForExitAsync();
             }
             var diagnostics=await stdout+"\n"+await stderr;
-            File.WriteAllText(Path.Combine(dir,phase+(reduced?"-retry":"")+".log"),diagnostics+
-                $"\nExit {proc.ExitCode}, elapsed {timer.ElapsedMilliseconds}ms, timeout={timedOut}");
+            File.WriteAllText(Path.Combine(dir,phase+(cpu?"-retry":"")+".log"),diagnostics+
+                $"\nExit {proc.ExitCode}, elapsed {timer.ElapsedMilliseconds}ms, timeout={timedOut}, firstMarker={started}, cpu={cpu}");
             token.ThrowIfCancellationRequested();
             if(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(ReadModel(dir)))!=approvedHash)
                 throw new InvalidDataException("Model changed during preview.");
-            if(timedOut)throw new PreviewUnavailable($"Blender {phase} preview stalled after {timer.Elapsed.TotalSeconds:F0}s.");
+            if(timedOut) {
+                if(!cpu && !started)Interlocked.Exchange(ref studioRetryAfter,Environment.TickCount64+60000);
+                throw new PreviewUnavailable($"{(cpu?"CPU":"Blender")} {phase} preview stalled after {timer.Elapsed.TotalSeconds:F0}s.");
+            }
             if(proc.ExitCode!=0) {
-                string error=Path.Combine(dir,"issue.txt");
+                string error=Path.Combine(target,"issue.txt");
                 if(File.Exists(error)) throw new ModelIssue(Plain(File.ReadAllText(error),240));
-                throw new PreviewUnavailable($"Blender {phase} preview exited {proc.ExitCode}.");
+                throw new PreviewUnavailable($"{(cpu?"CPU":"Blender")} {phase} preview exited {proc.ExitCode}.");
+            }
+            if(cpu) {
+                foreach(var frame in ModelFrames(target,phase))
+                    File.Copy(frame,Path.Combine(dir,Path.GetFileName(frame)),true);
+                if(phase=="shape")File.Copy(Path.Combine(target,"measurements.json"),Path.Combine(dir,"measurements.json"),true);
+                else File.WriteAllText(Path.Combine(dir,"cpu-material"),approvedHash);
             }
             var frames=ModelFrames(dir,phase);
             interval.Complete();
             return frames;
-        } finally { Studios.Release(); }
+        } finally { slots.Release(); }
     }
 
     const string ModelReview="""
@@ -357,8 +420,10 @@ static partial class Author
                         }
                     }
                     stage(phase=="shape"?"Inspecting Blender profiles and details":"Checking Blender materials and final lighting");
-                    await RenderViews(async reduced=>{
-                        frames=await RunStudio(dir,phase,recipe.focus,request.parts,digest,reduced,token);
+                    bool software=false;
+                    await RenderViews(async cpu=>{
+                        software=cpu;
+                        frames=await RunStudio(dir,phase,recipe.focus,request.parts,digest,cpu,token);
                     },stage,log,token);
                     var eye=await Generate<Eye>("Visual",JsonSerializer.Serialize(new {
                         rules="""
@@ -376,6 +441,7 @@ static partial class Author
                             usable result, refine for a clear local correction, critical only for broken or missing
                             essential content. Never require perfection. No gameplay review or questions.
                             """,phase,request.brief,observations,
+                        renderer=software?"CPU inspection of verified mesh and maps. Direct lighting approximation.":"Blender Studio",
                         meters=JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(dir,"measurements.json")))
                     }),token,fast:job.Fast,frames:frames,purpose:"Inspect "+phase);
                     if(eye.verdict is not ("accept" or "refine" or "critical") || string.IsNullOrWhiteSpace(eye.observations))
@@ -396,6 +462,10 @@ static partial class Author
                     throw new InvalidDataException("Model changed during preview.");
                 File.WriteAllText(Path.Combine(dir,"ready"),Receipt(key,json,data));
                 return new(key,dir,data);
+            } catch(BakeCrash) when(pass==1 && pass<passes && !design.IsCancellationRequested) {
+                prior=recipe;
+                feedback=BakeFeedback(dir)!;
+                log("model-repair",feedback);
             } catch(ModelIssue e) when(pass<passes) {
                 prior=recipe;
                 feedback=e.Message;
@@ -566,10 +636,13 @@ static partial class Author
 
     static void CopyModel(string from,string to) {
         Directory.CreateDirectory(to);
-        foreach(string f in new[]{"request.json","recipe.json","asset.bin","source.blend","model.glb",
-            "profiles.png","angles.png","details.png","finish.png","surface.png","channels.png","shape.json","material.json","ready"})
+        bool cpu=File.Exists(Path.Combine(from,"cpu-material"));
+        foreach(string f in new[]{"request.json","recipe.json","asset.bin","source.blend","model.glb","cpu-material",
+            "profiles.png","angles.png","details.png","finish.png","surface.png","channels.png","measurements.json","shape.json","material.json","ready"}) {
+            if(cpu && f is ("source.blend" or "model.glb"))continue;
             if(f is "request.json" or "recipe.json" or "asset.bin" or "ready" || File.Exists(Path.Combine(from,f)))
                 File.Copy(Path.Combine(from,f),Path.Combine(to,f));
+        }
     }
 }
 #endif

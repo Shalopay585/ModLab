@@ -12,7 +12,7 @@ Low, Mid and High allow up to 10, 20 and 30 minutes of design respectively. Fini
 
 Download the client and server ZIPs from the [same GitHub release](https://github.com/Shalopay585/ModLab/releases/latest). One server can serve several trusted players. Extract the ZIPs into separate, writable folders on NTFS. Keep the directory structure intact.
 
-1. Both packages include their runtime. No PowerShell installation or script policy changes are needed. ModAI can build procedural 3D assets on a clean host. For detailed Blender work, optionally install Blender 5.3 and Git for Windows. Use the default location, add Blender to PATH or set `MODLAB_BLENDER` to its executable path. The server checks availability before planning and fetches pinned modeling libraries on first use. Missing tools or unavailable libraries select the procedural path.
+1. Both packages include their runtime. No PowerShell installation or script policy changes are needed. ModAI can build procedural 3D assets on a clean host. For detailed Blender work, optionally install Blender 5.3 and Git for Windows. Use the default location, add Blender to PATH or set `MODLAB_BLENDER` to its executable path. The server checks availability before planning and fetches pinned modeling libraries on first use. If the libraries are unavailable, artists can still use Blender's built-in tools. Without Blender, the server uses procedural geometry.
 2. Run `ModLab\ModLabManager.exe`. Open **Connection → Choose server folder**, select the extracted `ModLab-Server` directory and choose **Start private server**. Use **This PC only** unless you intend to share. The manager verifies the server files and connects to a separate library. Stop any other local ModLab host first.
 3. Under **AI on this PC**, check CLI availability or paste a provider key and choose **Save**. Saved keys load when you start this server again. Use **Replace** or **Remove** when jobs are idle. The manager remembers the folder. You decide when to start the server. Closing ModLab or choosing **Stop server** lets accepted jobs finish before shutdown.
 4. In **Create → Settings**, choose the provider, model and effort. Use **Installed Mods → Request update** or **History → Request update** to reuse prior work. For example, ask to keep the latest rules and restore the original v1 pieces.
@@ -50,9 +50,9 @@ All authors use the same server tools for editing, Blender, compilation, preview
 
 **Inspect** shows the installed revision without changing it. **Request update** starts a separate draft from the selected version. Only **Apply** or an explicit rollback switches revisions.
 
-For multi-part creations the server can run gameplay, environment, shader and UI authors alongside up to ten modelers. They share a design brief. The camera can test gameplay using temporary geometry while the artists work. A final visual check uses the integrated assets. **Continue draft** resumes prior work. Use a follow-up to request a change or **Start over** for a fresh attempt. Keep manual Apply as the last step after your own playtest.
+For multi-part creations the server can run gameplay, environment, shader and UI authors alongside up to ten modelers. They share a design brief. While artists work, the camera can test controls, inspect the environment and check finished textures with temporary geometry. Complex and multi-model projects run three final camera scenarios with the integrated assets. Camera tests sample interactions and cannot verify a full playthrough. **Continue draft** resumes prior work. Use a follow-up to request a change or **Start over** for a fresh attempt. Keep manual Apply as the last step after your own playtest.
 
-**3D preview** (formerly **Studio**) is Blender rendering views for the art reviewer. If the renderer stalls, the server tries the same mesh once at lower resolution. If that fails too, it tries a procedural replacement for that asset. The replacement still needs to pass review. For an interrupted generation, open **History** and choose **Continue draft** on the failed attempt to reuse matching work.
+**3D preview** normally uses Blender. If it stalls, a separate CPU renderer shows the reviewer the same verified mesh, joints and maps under approximate lighting. A native bake crash gets one fresh single-threaded retry. If recovery fails, the server can request an independently checked procedural replacement for that asset. For an interrupted generation, open **History** and choose **Continue draft** on the failed attempt to reuse matching work.
 
 With Codex or OpenAI images enabled, the image service also receives a short concept and appearance brief for a landscape 3:2 library cover. The manager fits the entire image, including covers made for earlier versions. Illustration is optional. Visual creations can use a reviewed gameplay frame instead. Image generation, independent review and concurrent work can increase quota usage. Set `MODLAB_TEXTURE_PROVIDER=procedural` to skip image generation. Reference games by name to describe movement, rules, pacing and appearance for original mods.
 
@@ -63,7 +63,7 @@ Use a short checkout path on Windows x64. Install Git for Windows, PowerShell 7.
 From the repository root, run the following in PowerShell.
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.8.1
+pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.8.2
 .\ModLab.cmd
 ```
 

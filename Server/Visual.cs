@@ -9,10 +9,35 @@ static partial class Author
 {
     const int FrameWidth=768,FrameHeight=432,FrameBytes=FrameWidth*FrameHeight*3;
     record Eye(string verdict,string observations);
+    record Scenario(string Name,int Action,int Delay,string Focus);
+    static Scenario[] Scenarios(Plugin draft,Binary binary,string primary,bool complex) {
+        var cases=new List<Scenario> {new(primary,Controls(primary),Delay(draft),"Check the primary interaction and its visible result.")};
+        if(!complex)return cases.ToArray();
+        // Inputs are virtual and bounded by the preview player's existing four-byte protocol.
+        var other=binary.settings?.Where(s=>s.StartsWith("Binding|",StringComparison.Ordinal))
+            .Select(s=>s.Split('|')[^1]).FirstOrDefault(s=>s.Length==1 && char.IsAsciiLetter(s[0]) &&
+                !s.Equals(primary,StringComparison.OrdinalIgnoreCase));
+        if(primary=="click" && draft.docs?.Contains("reload",StringComparison.OrdinalIgnoreCase)==true)
+            cases.Add(new("click then R",1 | Controls("R")<<8,40,"Check firing followed by the attempted R reload. Only credit a visible transition."));
+        else if(other!=null) cases.Add(new(other,Controls(other),30,"Inspect the secondary binding and HUD state."));
+        else {
+            string movement=primary.Equals("WD",StringComparison.OrdinalIgnoreCase)?"WA":"WD";
+            cases.Add(new(movement,Controls(movement),42,"Check motion, occlusion, near geometry and camera continuity."));
+        }
+        cases.Add(new("",0,150,"Compare the spawn and turned view after five seconds. Inspect material scale, texture repetition, reflections, lighting continuity and delayed world events. Flag obvious flat surfaces, sliding highlights or missing detail."));
+        return cases.ToArray();
+    }
+
+    static Eye CombineReviews(Eye[] results) {
+        // Validate every response before prioritizing defects over cosmetic feedback.
+        foreach(var result in results)NeedsChange(result,true);
+        var ordered=results.OrderByDescending(r=>r.verdict=="critical"?2:r.verdict=="refine"?1:0).ToArray();
+        return new(ordered[0].verdict,string.Join(" ",ordered.Select(r=>r.observations)));
+    }
 
     // Encode a fixed RGB buffer. Never decode a child-controlled image container
     // or open an output path supplied by a game or an author.
-    static void SaveFrame(string path,ReadOnlySpan<byte> rgb) {
+    static void SaveFrame(string path,ReadOnlySpan<byte> rgb,int width=FrameWidth,int height=FrameHeight) {
         using var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write);
         file.Write(new byte[]{137,80,78,71,13,10,26,10});
         void U32(uint value) {
@@ -31,13 +56,13 @@ static partial class Author
             Accumulate(header);Accumulate(data);U32(~crc);
         }
         var info=new byte[13];
-        BinaryPrimitives.WriteInt32BigEndian(info,FrameWidth);
-        BinaryPrimitives.WriteInt32BigEndian(info.AsSpan(4),FrameHeight);
+        BinaryPrimitives.WriteInt32BigEndian(info,width);
+        BinaryPrimitives.WriteInt32BigEndian(info.AsSpan(4),height);
         info[8]=8;info[9]=2;Chunk("IHDR",info);
         using var packed=new MemoryStream();
         using(var z=new ZLibStream(packed,CompressionLevel.Fastest,true))
-            for(int y=FrameHeight-1;y>=0;y--) {
-                z.WriteByte(0);z.Write(rgb.Slice(y*FrameWidth*3,FrameWidth*3));
+            for(int y=height-1;y>=0;y--) {
+                z.WriteByte(0);z.Write(rgb.Slice(y*width*3,width*3));
             }
         Chunk("IDAT",packed.ToArray());Chunk("IEND",[]);
     }
@@ -156,6 +181,9 @@ static partial class Author
                 Inspect any visible Canvas HUD, buttons, layout, clipping, state changes and legibility.
                 IMGUI and some overlays can be absent. Mark unseen UI unverified. A sampled binding
                 proves input was read, not that the intended result happened. Compare the three frames.
+                Inspect material grain, roughness, repeated patterns and reflected edges under changing views.
+                Judge texture detail only on finished surfaces. Name visible defects before listing successes.
+                For a mixed click then R sequence the mouse and letter are pressed successively.
                 Multiple letters mean consecutive controls held for 18 ticks with six ticks released at 30 Hz.
                 Report each planned check as passed, failed or unverified, with observed evidence. A missing
                 transition is unverified. Inspect pose continuity, travel direction, attachment alignment,

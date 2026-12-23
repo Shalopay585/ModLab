@@ -1,13 +1,10 @@
 """Shared modeling vocabulary. The same dimensions and materials produce the same mesh in every sandbox."""
 import bpy
-import trimesh
-from blender_cad import Box, Mode
 from mathutils import Vector
-from blender_cad.material import Metal, Wood, Rust, Leather, Concrete, Fabric, build_material
-from mesh_workbench import geometry
 
 
 def finish(kind="metal", color=(.22, .26, .28)):
+    from blender_cad.material import Metal, Wood, Rust, Leather, Concrete, Fabric, build_material
     layer = Metal(color=(*color, 1.0), roughness_min=.22, roughness_max=.5) if kind == "metal" else {
         "wood": Wood, "rust": Rust, "leather": Leather, "concrete": Concrete, "fabric": Fabric
     }[kind]()
@@ -25,6 +22,7 @@ def mesh(name, solid, material):
 
 
 def pedestal(name="Pedestal", diameter=.05, height=.007, color=(.22, .26, .28)):
+    import trimesh
     profile = [(0, 0), (.92, 0), (1, .18), (1, .37), (.95, .44),
                (.93, .52), (.93, .68), (.96, .73), (.94, .88), (.86, 1), (0, 1)]
     body = trimesh.creation.revolve([(r*diameter*.5, z*height) for r,z in profile], sections=48)
@@ -33,6 +31,7 @@ def pedestal(name="Pedestal", diameter=.05, height=.007, color=(.22, .26, .28)):
 
 def panel(name, size, at, material, bevel=0, segments=3):
     """CAD box, centered at at. Keep the bevel editable until export."""
+    from blender_cad import Box, Mode
     part = Box(*size, mode=Mode.PRIVATE).part
     part.show()
     obj = part.obj
@@ -50,6 +49,7 @@ def panel(name, size, at, material, bevel=0, segments=3):
 def variant(name, source, at, material=None):
     """Independent evaluated mesh, including the source's baked modifiers."""
     bpy.context.view_layer.update()
+    from mesh_workbench import geometry
     obj = geometry.fork(source, name)
     obj.location = at
     if material is not None:
@@ -59,12 +59,14 @@ def variant(name, source, at, material=None):
 
 
 def lathe(name, profile, at, material, sides=32):
+    import trimesh
     obj = mesh(name, trimesh.creation.revolve(profile, sections=sides), material)
     obj.location = at
     return obj
 
 
 def pipe(name, start, end, radius, material, sides=16):
+    import trimesh
     a, b = Vector(start), Vector(end)
     solid = trimesh.creation.cylinder(radius, (b-a).length, sections=sides)
     obj = mesh(name, solid, material)
@@ -96,6 +98,7 @@ def cable(name, points, radius, material, smooth=True):
 
 def fasteners(name, centers, radius, material, axis=(0,-1,0), bolts=False):
     """One mesh of domed rivets or hexagonal bolt heads. Centers sit on the surface."""
+    import trimesh
     head = (trimesh.creation.cylinder(radius, radius*.66, sections=6).apply_translation((0,0,radius*.33))
             if bolts else trimesh.creation.revolve([(0,0),(radius,0),(.95*radius,.28*radius),
                 (.68*radius,.55*radius),(0,.68*radius)], sections=12))
@@ -104,6 +107,7 @@ def fasteners(name, centers, radius, material, axis=(0,-1,0), bolts=False):
 
 
 def _bars(name, segments, width, depth, material):
+    import trimesh
     solids = []
     for start, end in segments:
         a, b = Vector(start), Vector(end)

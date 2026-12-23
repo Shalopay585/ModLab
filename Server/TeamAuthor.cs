@@ -269,7 +269,7 @@ static partial class Author
     }
 
     static async Task<Edits> TeamEdits(Plugin basis,Dictionary<string,string[]> assignments,Job job,string gameplay,
-        Direction direction,string diagnostics,Pass pass,string effort,string[]? frames,Action<string> stage,CancellationToken token) {
+        Direction direction,string diagnostics,Pass pass,string effort,string[]? frames,Action<string> stage,CancellationToken token,bool polish=false) {
         var roles=assignments.Keys.ToArray();
         stage("Revising "+string.Join(", ",roles)+(roles.Length>1?" in parallel":""));
         var parts=Parts(basis);
@@ -281,7 +281,7 @@ static partial class Author
                     Other owners handle their own files. Keep the shared interface stable. For no applicable
                     changes return edit with an empty edits array. If structural changes are necessary or a
                     required fix crosses this boundary, request context. Never omit a required change.
-                    """,role,assignment=Ownership(role),allowed,gameplay,direction,diagnostics,timing=Timing(job,pass),
+                    """+(polish?" Optional visual polish only. Make self-contained corrections within your own parts. If unrelated or structural, return edit with an empty edits array.":""),role,assignment=Ownership(role),allowed,gameplay,direction,diagnostics,timing=Timing(job,pass),
                 bodies=allowed.ToDictionary(k=>k,k=>parts[k]),bridge=Layout(basis).Length>0?basis.files[0]:null,
                 context=Focus(basis,gameplay,diagnostics)
             });
@@ -293,6 +293,13 @@ static partial class Author
             return answer;
         }
         var edits=await Develop(roles,Revise,token);
+        return CombineEdits(edits,polish);
+    }
+
+    static Edits CombineEdits(Edits[] edits,bool polish) {
+        // Optional changes are independently applicable. A role requesting more
+        // context cannot force a structural rewrite of a playable revision.
+        if(polish)edits=edits.Where(e=>e.decision=="edit").ToArray();
         bool more=edits.Any(e=>e.decision=="context") || edits.All(e=>e.edits.Length==0);
         return new Edits(more?"context":"edit",string.Join(" ",edits.Where(e=>e.edits.Length>0).Select(e=>e.summary)),
             edits.SelectMany(e=>e.edits).ToArray());

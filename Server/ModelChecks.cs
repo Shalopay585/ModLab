@@ -77,6 +77,8 @@ static partial class Author
         try {
             var root=prior.FullName;
             const string crash="Blender exited 3221225477\r\n";
+            check(CrashPhase("Blender exited 3221225477 stage 4\r\n")=="UV layout" &&
+                CrashPhase("Blender exited 1 stage 9")==null,"bounded native crash phase without untrusted text");
             check(BakeFeedback(root)==null,"uninterrupted recipe can replay");
             try {
                 CheckBakeExit(root,1,crash,default);
@@ -89,6 +91,10 @@ static partial class Author
                 CheckBakeExit(root,1,"Blender exited 1 unexpected",default);
                 throw new Exception("guard failure accepted");
             } catch(InvalidDataException) {check(true,"unexpected guard failure remains fatal");}
+            try {
+                CheckBakeExit(root,1,"Blender bake timed out\r\n",default);
+                throw new Exception("Timed out bake accepted");
+            } catch(PreviewUnavailable) {check(BakeFeedback(root)!=null,"native watchdog timeout remains local to the model");}
             try {
                 CheckBakeExit(root,1,crash,new CancellationToken(true));
                 throw new Exception("cancelled bake accepted");
@@ -147,7 +153,7 @@ static partial class Author
             tries++;
             return small?Task.CompletedTask:Task.FromException(new PreviewUnavailable("stalled"));
         },_=>{},(_,_)=>{},default).GetAwaiter().GetResult();
-        check(tries==2,"stalled model views retry the same mesh once in reduced mode");
+        check(tries==2,"stalled model views use the independent CPU renderer on the same mesh");
         tries=0;
         try {
             RenderViews(_=>{tries++;throw new PreviewUnavailable("stalled");},_=>{},(_,_)=>{},default)
@@ -171,6 +177,22 @@ static partial class Author
         var jobs=AssignEdits(after,"camera-refine","",team);
         check(jobs.Count==4 && jobs["UI"].Contains("script5") && jobs["Shaders"].Contains("pixel0") &&
             jobs.Values.SelectMany(x=>x).Distinct().Count()==Parts(after).Count,"exclusive edit assignments");
+        Edits[] changes=[new("context","",[]),new("edit","HUD",[new("script5","new HUD","updated HUD")])];
+        var polish=CombineEdits(changes,true);
+        check(polish.decision=="edit" && Patch(after,polish,false) is {Pending.Length:0} corrected &&
+            corrected.Draft.files[^1]=="updated HUD" && CombineEdits(changes,false).decision=="context",
+            "optional polish keeps independent specialist work while required changes retain structural recovery");
+        var testDraft=original with {previewKey="click",docs="R reloads."};
+        Binary testBinary=new("",[],[],[],null,[],[]);
+        var tests=Scenarios(testDraft,testBinary,"click",true);
+        check(tests.Length==3 && tests[1].Action==0x5201 && tests[2] is {Action:0,Delay:150} &&
+            Scenarios(testDraft,testBinary,"click",false).Length==1,"complex playtest adds follow-up interaction and a delayed camera turn");
+        check(CombineReviews([new("accept","OK"),new("critical","stuck"),new("refine","flat")])
+            is {verdict:"critical",observations:"stuck flat OK"},"primary camera approval cannot hide an additional scenario failure");
+        try {
+            CombineReviews([new("accept","OK"),new("accept","")]);
+            throw new Exception("Missing evidence accepted");
+        } catch(InvalidDataException) {check(true,"every scenario requires a review");}
         var mixed=KeepPolish(original,after,"view0: HLSL: pixel0(1,2): error");
         check(mixed?.files[^1]=="new HUD" && mixed.views[0].pixel=="layer=1;" &&
             KeepPolish(original,after,"unknown")==null && original.files[^1]!="new HUD",
@@ -209,6 +231,56 @@ static partial class Author
                 throw new InvalidDataException("Model changed.");
         File.WriteAllBytes(Path.Combine(work,"checked.logic"),package);
         Console.WriteLine($"Independent review, isolated compile and package passed. {binary.bytes.Length} assembly bytes, {package.Length} payload bytes.");
+    }
+
+    // Local test only. No author, archived Python, credentials, game or network.
+    internal static async Task CheckModelLoad() {
+        if(File.Exists(Path.Combine(AppContext.BaseDirectory,"portable")))
+            throw new InvalidOperationException("Use a staged development host.");
+        const string builtIn="""
+            bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=.04, depth=.24)
+            obj=bpy.context.object
+            obj.name="Pivot"
+            obj.scale.x=-1
+            obj.data.materials.append(bpy.data.materials.new("Enamel"))
+            edge=obj.modifiers.new("Rim","BEVEL")
+            edge.width=.004
+            edge.segments=3
+            edge.harden_normals=True
+            """;
+        const string forge="""
+            import Forge as F
+            m=F.weathered("Patina",(.1,.22,.28),(.42,.32,.12))
+            p=F.panel("Pivot",(.3,.1,.17),(0,0,0),m,.006)
+            F.fasteners("Bolts",[(-.1,-.05,0),(.1,-.05,0)],.012,m,bolts=True).parent=p
+            q=F.variant("Twin",p,(0,.13,0))
+            q.parent=p
+            """;
+        using var stop=new CancellationTokenSource(TimeSpan.FromMinutes(15));
+        var token=stop.Token;
+        var work=Directory.CreateTempSubdirectory("ModLab-load-");
+        int done=0;
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        async Task Run(int i) {
+            NativeOnly.Value=i%2==0;
+            string dir=Directory.CreateDirectory(Path.Combine(work.FullName,i.ToString())).FullName;
+            string input=JsonSerializer.Serialize(new ModelRecipe(NativeOnly.Value?builtIn:forge,["Pivot"]));
+            string hash=await BuildAsset(dir,input,256,token);
+            foreach(string phase in new[]{"shape","material"}) {
+                // Force the fallback path, including independent readback of the hash.
+                await RunStudio(dir,phase,["Pivot"],["Pivot"],hash,true,token);
+                if(i%21==0)await RunStudio(dir,phase,["Pivot"],["Pivot"],hash,false,token);
+            }
+            if(!ModelAsset.Verify(ReadModel(dir)).Contains("Pivot"))throw new Exception("Lost part");
+            int n=Interlocked.Increment(ref done);
+            if(n%10==0)Console.WriteLine($"{n}/100 checked after {clock.Elapsed.TotalSeconds:F1}s");
+        }
+        Console.WriteLine("Submitting 100 simultaneous requests through the shared Blender queue.");
+        try {
+            await Task.WhenAll(Enumerable.Range(0,100).Select(Run));
+            if(Studios.CurrentCount!=2 || CpuPreviews.CurrentCount!=2 || done!=100)throw new Exception("Lost a worker slot");
+            Console.WriteLine($"Verified {done} Blender assets, {Directory.GetFiles(work.FullName,"guard-first.log",SearchOption.AllDirectories).Length} native retries.");
+        } finally {work.Delete(true);}
     }
 
     internal static async Task CheckModels() {

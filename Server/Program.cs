@@ -14,9 +14,11 @@ if(args is ["--prepare"] or ["--standalone"]) {
 }
 var export=Path.Combine(root,"author","game");
 #if MODLAB_DIRECT
+if(args is ["--model-views",..]) {Environment.ExitCode=Author.CpuViews(args);return;}
 if(args is ["--check-iteration"]) {Author.CheckIteration();return;}
 if(args is ["--check-authors"]) {await Author.CheckAuthors();return;}
 if(args is ["--check-models"]) {await Author.CheckModels();return;}
+if(args is ["--check-model-load"]) {await Author.CheckModelLoad();return;}
 if(args is ["--check-model-link"]) {await Author.CheckModelLink();return;}
 if(args is ["--check-ambition"]) {await Author.CheckAmbition();return;}
 if(args is ["--check-direction"]) {await Author.CheckDirection();return;}

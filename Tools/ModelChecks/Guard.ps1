@@ -4,13 +4,15 @@ $ErrorActionPreference='Stop'
 if($Folder -cnotmatch '^artifacts/(ModelSmoke[A-Za-z0-9-]*|App-\d+\.\d+\.\d+)$'){throw 'Expected an isolated check or numbered release.'}
 $service=(Resolve-Path "$Folder/Host").Path
 $blender=[IO.File]::ReadAllText("$service/author/blender.txt").Trim()
-function Invoke-ArtistProbe([string]$Script,[int]$Expected,[switch]$Cancel,[switch]$ShapeOnly) {
+function Invoke-ArtistProbe([string]$Script,[int]$Expected,[switch]$Cancel,[switch]$ShapeOnly,[switch]$Serial,[switch]$NativeOnly) {
     $info=[Diagnostics.ProcessStartInfo]::new("$service/ModelGuard.exe")
     $info.UseShellExecute=$false
     $info.CreateNoWindow=$true
     $info.RedirectStandardInput=$info.RedirectStandardOutput=$info.RedirectStandardError=$true
     $info.ArgumentList.Add($blender)
     $info.ArgumentList.Add('256')
+    if($Serial){$info.ArgumentList.Add('--serial')}
+    if($NativeOnly){$info.ArgumentList.Add('--native')}
     $info.Environment['MODLAB_PROBE']='must stay in guard'
     $proc=[Diagnostics.Process]::Start($info)
     $buf=[IO.MemoryStream]::new()
@@ -83,6 +85,8 @@ Forge.lathe("Turned",[(0,0),(.013,0),(.01,.02),(0,.02)],(.12,0,0),metal)
 $sample=Invoke-ArtistProbe $assembly 0
 if([Text.Encoding]::ASCII.GetString($sample,0,4) -cne 'MDL1'){throw 'Library integration failed'}
 $bytes=Invoke-ArtistProbe $probe 0
+$single=Invoke-ArtistProbe $probe 0 -Serial -NativeOnly
+if($single.Length -ne $bytes.Length){throw 'Single-thread built-in bake changed the mesh layout'}
 if([Text.Encoding]::ASCII.GetString($bytes,0,4) -cne 'MDL1' -or
    [BitConverter]::ToInt32($bytes,8) -ne 256){throw 'Missing baked maps'}
 $changes=0
