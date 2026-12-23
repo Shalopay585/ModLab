@@ -1,5 +1,5 @@
 // The site of execution is a disposable standard AppContainer, never the broker.
-// Its sole output is three uncompressed RGB frames through a pre-opened file.
+// Its only image output is a bounded RGB sequence through a pre-opened file.
 #include "Isolation.h"
 #include <fstream>
 #include <array>
@@ -37,9 +37,26 @@ int wmain() {
             };
             const auto ready=GetTickCount64();
             DWORD size=0;receive(&size,sizeof size);
+            const bool study=(size&0x80000000u)!=0;
+            size&=0x7fffffffu;
             require(size>20 && size<=257*1024*1024,"Invalid request");
+            DWORD frames=3;
             {
                 std::ofstream file(root/L"preview.bin",std::ios::binary);
+                if(study) {
+                    DWORD spec[2]{};
+                    receive(spec,sizeof spec);
+                    require((spec[0]==1 && spec[1]>=1 && spec[1]<=8) ||
+                            (spec[0]==2 && spec[1]==2),"Invalid playtest");
+                    require(size>20+8*spec[1],"Incomplete playtest");
+                    frames=spec[0]==2?30:1+spec[1];
+                    file.write(reinterpret_cast<const char*>(spec),sizeof spec);
+                    size-=sizeof spec;
+                    auto driver=base/L"study"/L"Assembly-CSharp.dll";
+                    require(fs::is_regular_file(driver) && !(GetFileAttributes(driver.c_str())&FILE_ATTRIBUTE_REPARSE_POINT),
+                            "Missing playtest driver");
+                    fs::copy_file(driver,root/L"ModLab_Data"/L"Managed"/L"Assembly-CSharp.dll",fs::copy_options::overwrite_existing);
+                }
                 std::array<char,65536> buf{};
                 while(size) {
                     DWORD part=(std::min)(size,static_cast<DWORD>(buf.size()));
@@ -63,19 +80,19 @@ int wmain() {
             auto count=[&](){
                 LARGE_INTEGER length{};
                 if(!GetFileSizeEx(file.get(),&length) || length.QuadPart<0)return 0;
-                return static_cast<int>((std::min)(3LL,length.QuadPart/(768*432*3)));
+                return static_cast<int>((std::min)(static_cast<LONGLONG>(frames),length.QuadPart/(768*432*3)));
             };
             const auto start=GetTickCount64();
             while(player.wait(100)==WAIT_TIMEOUT) {
-                if(!connected() || GetTickCount64()-start>45000) {
+                if(!connected() || GetTickCount64()-start>(study?90000u:45000u)) {
                     player.job.reset();player.wait(3000);
-                    throw std::runtime_error("Timeout frames "+std::to_string(count()));
+                    throw std::runtime_error(std::string(study?"Timeout playtest ":"Timeout frames ")+std::to_string(count()));
                 }
             }
             DWORD code=player.finish(0);
             const auto done=GetTickCount64();
             if(code) throw std::runtime_error("Camera process exited "+std::to_string(code)+" frames "+std::to_string(count()));
-            constexpr DWORD bytes=768*432*3*3;
+            const DWORD bytes=768*432*3*frames;
             std::vector<BYTE> rgb(bytes+2);
             DWORD length=0;
             require(ReadFile(file.get(),rgb.data(),bytes+2,&length,nullptr) &&

@@ -56,6 +56,11 @@ static partial class Author
         var proxy=PreviewPart(contract,kit);
         Check(proxy.Directory=="" && ModLab.ModelAsset.Verify(proxy.Data).SequenceEqual(contract.parts),
             "preview carries all required model pivots");
+        foreach(string brief in new[]{"0.62 x 0.58 x 0.85 m. Root between shoulders","0.085 x 0.265 x 0.835 m. Root at grip center"}) {
+            var firstPerson=PreviewPart(contract with {brief=brief},kit);
+            Check(ModLab.ModelAsset.Verify(firstPerson.Data).SequenceEqual(contract.parts) && !proxy.Data.SequenceEqual(firstPerson.Data),
+                "first-person proxy preserves attachment names");
+        }
         var assembled=proxy with {Directory="reviewed"};
         kit.Live[proxy.Key]=assembled;
         Check(PreviewPart(contract,kit)==assembled,"finished parts replace proxies without changing source");
@@ -239,22 +244,21 @@ static partial class Author
         var job=new Job(Guid.NewGuid(),"",DateTimeOffset.UtcNow,"",false,"gameplay","test",Ambition:"high");
         using var budget=new AttemptBudget(job,default);
         var realism=new Eye("refine","Working city, but materials are still stylized.");
-        for(int i=1;i<=3;i++) {
+        for(int i=1;i<=12;i++) {
             Check(budget.Begin()==new Pass(false,i),"design pass "+i);
             for(int test=0;test<10;test++)
-                CheckVerdicts(budget.CanImprove,i<3);
+                CheckVerdicts(budget.CanImprove,true);
         }
         void CheckVerdicts(bool improve,bool polish) {
             if(NeedsChange(realism,improve)!=polish || !NeedsChange(new Eye("critical","Spawn inside wall"),improve)
                 || NeedsChange(new Eye("accept","Clear"),improve)) throw new Exception("Wrong visual gate.");
         }
-        Check(!budget.CanImprove && budget.CanRepair,"tests are free, third pass stops polish but permits repairs");
-        using(var integrated=new AttemptBudget(job,default)) {
-            for(int i=0;i<3;i++)integrated.Begin();
+        Check(budget.CanImprove && budget.CanRepair,"iteration count does not stop design");
+        using(var integrated=new AttemptBudget(job with {Started=job.Started-DesignWindow(job.Ambition)},default)) {
             integrated.ReserveIntegration();
-            Check(!integrated.Begin().Finishing && !integrated.CanImprove,"reserve integrated correction");
+            var first=integrated.DesignToken;
             integrated.ReserveIntegration();
-            Check(!integrated.CanImprove,"reserve cannot multiply across iterations");
+            Check(!integrated.Begin().Finishing && integrated.CanImprove && first==integrated.DesignToken,"one timed integration reserve");
         }
         foreach(var bad in new[]{new Eye("refine",""),new Eye("unknown","ok")}) {
             try {NeedsChange(bad,false);throw new Exception("Accepted malformed assessment.");}
@@ -277,14 +281,14 @@ static partial class Author
         var reuse=Images(new() {["stone"]=[1]},[new MaterialSource("stone","",false,256)],[],null,
             _=>{},default,"",null,early.DesignToken).GetAwaiter().GetResult();
         Check(reuse[0][0]==1,"no new painting after cutoff, cached art still usable");
-        foreach(var b in new[]{budget,early}) {
-            for(int i=1;i<=2;i++) {
+        foreach(var b in new[]{early}) {
+            for(int i=1;i<=6;i++) {
                 var pass=b.Begin();
                 Check(pass==new Pass(true,i) && !b.CanImprove && !NeedsChange(realism,b.CanImprove) &&
                     JsonSerializer.Serialize(Timing(job,pass)).Contains("Freeze scope"),"critical fixes only "+i);
             }
-            Check(!b.CanRepair,"no compiler, rewrite or prototype bonus");
-            try {b.Begin();throw new Exception("Extra pass permitted.");} catch(InvalidDataException) {}
+            b.ReserveIntegration();
+            Check(b.CanRepair && !b.CanImprove,"finishing stays time based and cannot resume scope expansion");
         }
         using var stop=new CancellationTokenSource();
         using var ticking=new AttemptBudget(job with {Started=DateTimeOffset.UtcNow-DesignWindow(job.Ambition)+TimeSpan.FromMilliseconds(100)},stop.Token);

@@ -286,7 +286,7 @@ static partial class Author
             // A crash before the first gameplay response must not strand finished artist work.
             if(saved?.Draft==null) {
                 var planPath=Path.Combine(work,"checkpoint.json");
-                var outline=new Direction(plan.concept,plan.play,plan.look,plan.checks,null,planned,plan.team);
+                var outline=new Direction(plan.concept,plan.play,plan.look,plan.checks,null,planned,plan.team,plan.trials);
                 File.WriteAllText(planPath+".tmp",JsonSerializer.Serialize(new Checkpoint(gameplay,true,null!,
                     "Resume the approved goal and saved model tasks.",0,Direction:outline)));
                 File.Move(planPath+".tmp",planPath,true);
@@ -296,6 +296,7 @@ static partial class Author
         var staffed=!job.FollowUp && restored?.team is {} priorTeam && Bridge(priorTeam)!=null
             ?priorTeam:StaffPlan(direction.team,screen.scope,screen.topics??[],planned.Length,basis);
         direction=direction with {team=staffed,models=planned};
+        inspect|=direction.trials is {Length:>0} || screen.scope=="complex";
         Log("team-plan",string.Join(", ",Departments(staffed)));
         if(saved?.Draft==null && !budget.Expired) {
             var path=Path.Combine(work,"checkpoint.json");
@@ -306,6 +307,7 @@ static partial class Author
         if(!inspect && direction.look.Length==0 && planned.Length==0)
             parallel.Cover=MakeCover(direction,work,ancestors,Log,parallel.Token);
         int prototypes=0;
+        var tested=new HashSet<string>();
         string earlyEvidence="";
         inspect|=direction.look.Length>0 || planned.Length>0;
         EditIssue[] pending=saved?.Pending??[];
@@ -325,7 +327,8 @@ static partial class Author
         }
         var compiled=new Dictionary<string,Binary>();
         Log("author-start",(job.Resume==null?"fresh ":"resume ")+screen.scope+" "+string.Join(",",screen.topics??[]));
-        int compilerFailures=0,rewriteCount=0;
+        int compilerFailures=0;
+        var rewrites=new HashSet<string>();
         bool expanded=false;
         int repairId=0;
         // Keep the exact rejected response and its base private. Never compile a partial merge.
@@ -376,7 +379,7 @@ static partial class Author
                 (screen.scope=="prototype" || screen.scope=="complex" && screen.topics?.Contains("compute")==true);
             bool quick=!pass.Finishing && pass.Number==1 && basis==null && previous==null && !inspect && screen.scope=="small" && Departments(staffed).Length==1 &&
                 screen.topics?.All(t=>t=="movement")==true;
-            bool patch=basis?.decision=="create" && !repeated &&
+            bool patch=basis?.decision=="create" && (!repeated || problem=="camera-refine") &&
                 (problem is "failed" or "camera-refine" or "camera-critical" || problem=="" && screen.scope=="small" ||
                 problem=="resume" && history.LastOrDefault()?.StartsWith("failed ",StringComparison.Ordinal)==true);
             bool updateTeam=problem=="" && basis?.decision=="create" && Layout(basis).Length>0 &&
@@ -388,12 +391,11 @@ static partial class Author
             Plugin draft;
             bool retryWhole=pending.Length>0;
             if(retryWhole) {
-                if((!job.FollowUp || repairId>0) && rewriteCount++<2 && await Recover(pass,token) is Plugin recovered)
+                if((!job.FollowUp || repairId>0) && rewrites.Add(Hash(JsonSerializer.Serialize(new {basis,pending}))) && await Recover(pass,token) is Plugin recovered)
                     return recovered;
                 expanded=true;
             }
             bool polish=problem=="camera-refine" && pending.Length==0;
-            if(polish && repeated)return null;
             bool edit=!retryWhole && patch && (!expanded || problem=="failed" || polish) &&
                 (problem!="" || basis?.models is not {Length:>0} && screen.topics?.Contains("models")!=true);
             var recoveredHistory=new List<string>();
@@ -536,7 +538,7 @@ static partial class Author
         string? assetContract=null;
         for(int attempt=1;budget.CanRepair || incremental!=null;attempt++) {
             token.ThrowIfCancellationRequested();
-            // Spend a finishing pass on concrete build errors while the design window remains.
+            // Keep correcting concrete build errors while the repair window remains.
             // Keep the last camera-checked revision as the fallback, including after a second failed patch.
             if(incremental==null && !budget.CanImprove && publishWorking!=null && !RepairBeforeFallback(problem,budget.Expired)) break;
             Plugin draft;
@@ -740,24 +742,31 @@ static partial class Author
                 var painting=pendingImages!;
                 Plugin? correction=null;
                 bool complex=screen.scope=="complex" || requests.Length>1;
-                var trials=Scenarios(draft,binary,draft.previewKey,complex);
-                if(prototypes<trials.Length && inspect && (requests.Length>0 || draft.art.Length>0) && !finishing && !budget.Expired && !parallel.Assets.IsCompleted) {
+                var trials=Scenarios(draft,binary,draft.previewKey,complex,direction.trials);
+                // Check world lighting early, before cycling through every weapon slot.
+                trials=[trials[0],..trials.Skip(1).OrderBy(t=>t.Clip?0:1)];
+                if(inspect && (requests.Length>0 || draft.art.Length>0) && !finishing && !budget.Expired && !parallel.Assets.IsCompleted) {
                     try {
-                        while(prototypes<trials.Length && !parallel.Assets.IsCompleted) {
+                        var keys=requests.Select(r=>Hash(JsonSerializer.Serialize(r))).ToArray();
+                        while(!parallel.Assets.IsCompleted) {
                             parallel.Token.ThrowIfCancellationRequested();
-                            var trial=trials[prototypes];
+                            bool painted=painting.IsCompletedSuccessfully;
+                            string state=digest+":"+painted+":"+string.Join(",",keys.Select(k=>library.Live.TryGetValue(k,out var asset)?asset.Directory:""));
+                            // Rotate goals across corrections. Wake on each new model or surface,
+                            // without paying for the same observation on unchanged inputs.
+                            var trial=Enumerable.Range(0,trials.Length).Select(i=>trials[(prototypes+i)%trials.Length])
+                                .FirstOrDefault(t=>tested.Add(state+":"+t.Name+":"+t.Focus));
+                            if(trial==null) {
+                                await Task.WhenAny(parallel.Assets,Task.Delay(700,parallel.Token));
+                                continue;
+                            }
                             int sample=prototypes++;
-                            // Let the surface inspection use the real paint while models are still building.
-                            if(sample==2 && !painting.IsCompleted)
-                                await Task.WhenAny(painting,assembly).WaitAsync(parallel.Token);
-                            if(parallel.Assets.IsCompleted)break;
                             var staged=requests.Select(r=>PreviewPart(r,library)).ToArray();
                             int ready=staged.Count(r=>r.Directory!="");
-                            if(ready==requests.Length && painting.IsCompleted)break;
+                            if(parallel.Assets.IsCompleted)break;
                             // No extra model call on the delivery path once final assets are ready.
                             stage($"Playtesting gameplay with {ready}/{requests.Length} finished assets");
                             // The player uses a white albedo for empty images. Don't block controls on image generation.
-                            bool painted=painting.IsCompletedSuccessfully;
                             var paints=painted?painting.Result:draft.art.Select(_=>Array.Empty<byte>()).ToArray();
                             var bytes=PackGraphics(binary,paints,staged);
                             if(bytes.Length>PackageLimit)break;
@@ -765,16 +774,17 @@ static partial class Author
                             await using var preview=new StagedGuard(true,parallel.Token);
                             var frames=await Capture(preview,Path.Combine(work,"prototype-"+sample),
                                 JsonSerializer.Serialize(header with {logicBytes=bytes.Length,logicHash=Convert.ToHexString(SHA256.HashData(bytes))}),
-                                bytes,trial.Action,trial.Delay,parallel.Token);
+                                bytes,trial.Action,trial.Delay,parallel.Token,trial);
                             sampleSpan.Complete();
                             if(parallel.Assets.IsCompleted)break;
-                            var result=await Look(gameplay,direction,frames,trial.Name,trial.Delay/30f,
-                                trial.Focus+" Ignore unfinished proxy models. "+(painted?"Environment textures are ready. Inspect their finish.":"Ignore placeholder textures."),false,parallel.Token);
+                            var result=await Look(gameplay,direction,frames,trial,
+                                "Proxies: "+string.Join(", ",requests.Where((_,i)=>staged[i].Directory=="").Select(r=>r.id))+
+                                (painted?". Inspect finished textures.":". Ignore placeholder textures."),false,true,parallel.Token);
                             NeedsChange(result,true);
                             string evidence=Plain(result.observations,750);
                             earlyEvidence="Earlier prototype, verify against current frames: "+evidence;
-                            Log("prototype-evidence",$"{ready} ready, painted={painted}, test={trial.Name}. "+evidence);
-                            if(result.verdict is "refine" or "critical" && !parallel.Assets.IsCompleted && Layout(draft).Length>0 &&
+                            Log("prototype-evidence",$"{ready} ready, painted={painted}, test={trial.Name}, goal={trial.Focus}, coverage={result.coverage}. "+evidence);
+                            if(result.verdict is "refine" or "critical" && !parallel.Assets.IsCompleted &&
                                budget.CanImprove && (job.Ambition!="low" || result.verdict=="critical")) {
                                 var assignments=AssignEdits(draft,"camera-refine",earlyEvidence,direction.team);
                                 var adjustment=budget.Begin();
@@ -831,7 +841,6 @@ static partial class Author
             var json=JsonSerializer.Serialize(manifest);
             if(Encoding.UTF8.GetByteCount(json)>32768) throw new InvalidDataException("Manifest too large.");
             if(inspect) {
-                if(models.Length>0 && !finishing) budget.ReserveIntegration();
                 await using var lateRenderer=warmRenderer==null?new StagedGuard(true,token):null;
                 var renderer=warmRenderer??lateRenderer!;
                 string trigger=draft.previewKey==""?"checking the spawn view":"testing "+draft.previewKey+" after spawn";
@@ -884,14 +893,13 @@ static partial class Author
                     SaveDraft(feedback,attempt);
                     continue;
                 }
-                bool criticalOnly=finishing || budget.Expired;
-                var scenarios=Scenarios(draft,binary,testKey,screen.scope=="complex" || requests.Length>1);
-                stage(scenarios.Length==1?"Checking gameplay and lighting":"Checking gameplay, a second interaction and a delayed camera turn");
+                var scenarios=Scenarios(draft,binary,testKey,screen.scope=="complex" || requests.Length>1,direction.trials);
+                stage($"Checking gameplay and lighting · {scenarios.Length} tests");
                 // Review the primary while capturing the next scenario. Only one
                 // game renderer per job runs at a time, even on large requests.
                 async Task<Eye> Inspect(Scenario test,string[] frames,string note) {
-                    var result=await Look(gameplay,direction,frames,test.Name,test.Delay/30f,note+" "+test.Focus,criticalOnly,token);
-                    Log("playtest",JsonSerializer.Serialize(new {controls=test.Name,ticks=test.Delay+34,direction.checks,vision=result}));
+                    var result=await Look(gameplay,direction,frames,test,note,finishing,false,token);
+                    Log("playtest",JsonSerializer.Serialize(new {controls=test.Name,test.Focus,test.Ticks,test.FrameCount,vision=result}));
                     return result;
                 }
                 var assessments=new List<Task<Eye>> {Inspect(scenarios[0],references,rendering+" "+earlyEvidence)};
@@ -899,9 +907,10 @@ static partial class Author
                 try {
                     for(int i=1;i<scenarios.Length;i++) {
                         var test=scenarios[i];
+                        stage($"Checking gameplay {i+1}/{scenarios.Length} · "+(test.Name==""?"Late camera view":test.Name));
                         using var camera=AgentTimeline.Start("Camera",token,test.Name==""?"Inspect materials and reflections":"Playtest "+test.Name);
                         await using var extra=new StagedGuard(true,token);
-                        var frames=await Capture(extra,Path.Combine(work,$"camera-{attempt}-test-{i}"),json,payload,test.Action,test.Delay,token);
+                        var frames=await Capture(extra,Path.Combine(work,$"camera-{attempt}-test-{i}"),json,payload,test.Action,test.Delay,token,test);
                         camera.Complete();
                         var diagnostics=await extra.Errors;
                         samples.Add(frames);
@@ -917,6 +926,7 @@ static partial class Author
                 } finally {await Task.WhenAll(assessments);}
                 var reviews=assessments.Select(a=>a.Result).ToArray();
                 var vision=CombineReviews(reviews);
+                if(!finishing)budget.ReserveIntegration();
                 captured=references.ToArray();
                 bool change=NeedsChange(vision,budget.CanImprove);
                 string notes=vision.observations[..Math.Min(vision.observations.Length,900)];
@@ -1006,7 +1016,7 @@ static partial class Author
             }
         }
         if(publishWorking!=null) {publishWorking();return;}
-        throw new InvalidDataException("Finishing attempts exhausted. "+Plain(feedback,200));
+        throw new InvalidDataException("Repair time ended without a verified result. "+Plain(feedback,200));
     }
 }
 #endif

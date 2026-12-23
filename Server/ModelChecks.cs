@@ -185,8 +185,35 @@ static partial class Author
         var testDraft=original with {previewKey="click",docs="R reloads."};
         Binary testBinary=new("",[],[],[],null,[],[]);
         var tests=Scenarios(testDraft,testBinary,"click",true);
-        check(tests.Length==3 && tests[1].Action==0x5201 && tests[2] is {Action:0,Delay:150} &&
+        check(tests.Any(t=>t.Action==0x5201) && tests.Any(t=>t.Clip) && tests[^1] is {Action:0,Delay:150} &&
             Scenarios(testDraft,testBinary,"click",false).Length==1,"complex playtest adds follow-up interaction and a delayed camera turn");
+        PlayCheck[] trials=[new(["W+LeftShift","W+LeftCtrl","Wait"],"Slide then recover.")];
+        check(ValidTrials(trials,true) && !ValidTrials([],true) && !ValidTrials([new(["Wait"],"Idle")],true) &&
+            !ValidTrials([new(["Escape"],"Exit")],true) && !ValidTrials([new(["W+W"],"Duplicate")],true),
+            "required gameplay trials reject missing actions, reserved or duplicate keys");
+        var shooter=Scenarios(testDraft with {files=["digit1Key digit2Key digit3Key digit4Key digit5Key digit6Key"]},
+            testBinary with {settings=["Binding|aim|Aim|MouseRight","Binding|fire|Fire|MouseLeft","Binding|reload|Reload|R"]},"click",true,trials);
+        check(shooter.Count(t=>t.Steps is {Length:7} steps && steps[1]==Chord("MouseRight") &&
+            steps[2]==Chord("MouseRight+MouseLeft") && steps[3]==Chord("R"))==6 && shooter.Count(t=>t.Clip)==2 &&
+            shooter.Any(t=>t.Focus==trials[0].expect),"each weapon gets selection, aim, fire and reload along with planned checks and two clips");
+        var clip=shooter.First(t=>t.Clip);
+        var raw=new byte[FrameBytes*30];
+        check(AnalyzeClip(raw).tiles==0,"steady lighting accepted");
+        for(int i=1;i<30;i+=2)for(int y=0;y<24;y++)raw.AsSpan(i*FrameBytes+y*FrameWidth*3,48*3).Fill(255);
+        var flash=AnalyzeClip(raw);
+        check(flash is {tiles:>=2,reversals:>=6} && Evidence(clip,new("accept","OK","pass"),false,flash).verdict=="critical" &&
+            Evidence(shooter[1],new("accept","Aim unseen","unverified"),false,null).verdict=="critical" &&
+            Evidence(shooter[1],new("refine","Opaque sight","fail"),false,null).verdict=="critical" &&
+            Evidence(shooter[1],new("accept","Proxy","unverified"),true,null).verdict=="accept",
+            "strobing, failed and unverified evidence prevent approval despite a positive verdict");
+        check(PoseArguments(["Slide","Door"],[new("Slide","slide","Z",-.05f),new("Door","hinge","Y",90)])
+            .SequenceEqual(["Slide:slide:Z:-0.05","Door:hinge:Y:90"]) && PoseArguments(["Old"],null).Single()=="Old",
+            "joint transport preserves units and legacy models remain still");
+        foreach(Joint[] invalid in new Joint[][]{[],[new("Slide","slide","W",1)], [new("Slide","fixed","X",1)],
+            [new("Slide","slide","Z",1),new("Slide","hinge","Y",2)]}) {
+            try {PoseArguments(invalid.Length==2?["Slide","Door"]:["Slide"],invalid);throw new Exception("Invalid joint accepted");}
+            catch(ModelIssue) {check(true,"invalid joint needs repair");}
+        }
         check(CombineReviews([new("accept","OK"),new("critical","stuck"),new("refine","flat")])
             is {verdict:"critical",observations:"stuck flat OK"},"primary camera approval cannot hide an additional scenario failure");
         try {
@@ -268,8 +295,9 @@ static partial class Author
             string hash=await BuildAsset(dir,input,256,token);
             foreach(string phase in new[]{"shape","material"}) {
                 // Force the fallback path, including independent readback of the hash.
-                await RunStudio(dir,phase,["Pivot"],["Pivot"],hash,true,token);
-                if(i%21==0)await RunStudio(dir,phase,["Pivot"],["Pivot"],hash,false,token);
+                string[] poses=i%2==0?["Pivot:slide:Z:-0.03"]:["Pivot:hinge:Y:35"];
+                await RunStudio(dir,phase,["Pivot"],poses,hash,true,token);
+                if(i%21==0)await RunStudio(dir,phase,["Pivot"],poses,hash,false,token);
             }
             if(!ModelAsset.Verify(ReadModel(dir)).Contains("Pivot"))throw new Exception("Lost part");
             int n=Interlocked.Increment(ref done);

@@ -19,7 +19,7 @@ function Add-ServerFile([string]$Source,[string]$Name){
 foreach($file in 'ModHost.exe','ModHost.dll','ModHost.deps.json','ModHost.runtimeconfig.json','Mono.Cecil.dll','Microsoft.CodeAnalysis.dll','Microsoft.CodeAnalysis.CSharp.dll','CompileGuard.exe','RenderGuard.exe','ModelGuard.exe','ModLabReconstruction.exe','nvngx_dlss.dll','nvngx_dlssd.dll','NVIDIA-DLSS-LICENSE.txt','fixture/strafe.logic'){
     Add-ServerFile "$app/Host/$file" "Host/$file"
 }
-foreach($tree in 'author','compiler','preview'){
+foreach($tree in 'author','compiler','preview','study'){
     $null=Measure-ArtifactTree "App-$Version/Host/$tree"
     foreach($file in Get-ChildItem "$app/Host/$tree" -Recurse -File -Force){
         $name=[IO.Path]::GetRelativePath("$app/Host",$file.FullName).Replace('\','/')

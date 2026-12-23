@@ -1,8 +1,12 @@
 {
   "type":"object",
   "additionalProperties":false,
-  "required":["concept","play","look","checks","subjects","models","team"],
+  "required":["concept","play","look","checks","subjects","models","team","trials"],
   "properties":{
+    "trials":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["steps","expect"],"properties":{
+        "steps":{"type":"array","items":{"type":"string"}},"expect":{"type":"string"}
+      }}},
     "team":{"type":"object","additionalProperties":false,
       "required":["ui","environment","shaders","integration","state"],
       "properties":{

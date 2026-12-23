@@ -21,7 +21,8 @@ def progress(label):
 
 progress("loading mesh")
 phase, approved, focus_count, *names = sys.argv[sys.argv.index('--')+1:]
-targets, required = names[:int(focus_count)], names[int(focus_count):]
+targets, specs = names[:int(focus_count)], names[int(focus_count):]
+required = [s.split(':')[0] for s in specs]
 content = (root/'asset.bin').read_bytes()
 if hashlib.sha256(content).hexdigest().upper()!=approved:
     raise ValueError('Asset changed since validation.')
@@ -194,15 +195,25 @@ def sheet(name,shots,cols,pixels,prepare=None):
 if phase=='shape':
     sheet('profiles',[(None,d) for d in [front,(0,-1,0),(1,0,0),(-1,0,0)]],2,380)
     sheet('angles',[(None,d) for d in [(0,0,1),(0,0,-1),angle,(-.7,-1,.44)]],2,380)
-    moving = [models[n] for n in required if n in models]
+    moving = []
+    for spec in specs:
+        if ':' not in spec:
+            continue
+        name, motion, axis, amount = spec.split(':')
+        obj = models[name]
+        moving.append((obj, obj.location.copy(), motion, 'XZY'.index(axis), float(amount)))
     if moving:
-        poses = [-1,0,1]
         def pose(index):
-            for j,obj in enumerate(moving):
-                obj.rotation_euler.x = poses[index] * (.42 if j%2 else -.42)
+            for obj, origin, motion, axis, amount in moving:
+                travel = amount * index * .5
+                if motion == 'slide':
+                    obj.location[axis] = origin[axis] + travel
+                elif motion == 'hinge':
+                    # Swapping Unity Y/Z reverses the handedness of rotations.
+                    obj.rotation_euler[axis] = -math.radians(travel)
             bpy.context.view_layer.update()
         sheet('details',[(None,angle)]*3,3,440,pose)
-        pose(1)
+        pose(0)
     else:
         sheet('details',[(obj,angle) for obj in focus],len(focus),440)
 

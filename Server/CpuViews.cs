@@ -11,7 +11,7 @@ static partial class Author
     internal static int CpuViews(string[] args) {
         if(args.Length<4 || args[1] is not ("shape" or "material") ||
            !int.TryParse(args[3],out int focus) || focus<0 || focus>3 ||
-           args.Length<4+focus || args.Length>36+focus || !args.Skip(4).All(Identifier))return 1;
+           args.Length<4+focus || args.Length>36+focus || !args.Skip(4).Take(focus).All(Identifier))return 1;
         try {
             var bytes=ReadModel("..");
             if(Convert.ToHexString(SHA256.HashData(bytes))!=args[2])return 1;
@@ -45,7 +45,7 @@ static partial class Author
         }
         readonly Part[] parts;
         readonly Maps[] maps;
-        readonly int[] poses;
+        readonly Joint?[] poses;
         Box bounds=new();
         readonly record struct Shot(Vector3 Direction,int Focus=-1,int Pose=0);
 
@@ -61,7 +61,7 @@ static partial class Author
                 maps[i]=new(side,r.ReadBytes(12*side*side));
             }
             parts=new Part[I()];
-            poses=new int[parts.Length];
+            poses=new Joint?[parts.Length];
             for(int i=0;i<parts.Length;i++) {
                 string name=Encoding.ASCII.GetString(r.ReadBytes(I()));
                 int parent=I(),slot=I();
@@ -80,9 +80,15 @@ static partial class Author
                 }
             }
             for(int i=0;i<required.Length;i++) {
-                int at=Find(required[i]);
-                if(at<0 || parts[at].Root!=at)throw new ModelIssue("Include required unparented part "+required[i]);
-                poses[at]=i%2==0?-1:1;
+                var fields=required[i].Split(':');
+                int at=Find(fields[0]);
+                if(at<0 || parts[at].Root!=at || !Identifier(fields[0]))throw new ModelIssue("Include required unparented part "+fields[0]);
+                if(fields.Length==1)continue;
+                if(fields.Length!=4 || !float.TryParse(fields[3],System.Globalization.CultureInfo.InvariantCulture,out float amount))
+                    throw new ModelIssue("Invalid pose");
+                var joint=new Joint(fields[0],fields[1],fields[2],amount);
+                PoseArguments([fields[0]],[joint]);
+                poses[at]=joint;
             }
             if(bounds.Extent is <=.0001f or >=200)throw new ModelIssue("Check model dimensions in meters.");
         }
@@ -101,7 +107,7 @@ static partial class Author
                 }));
                 Sheet("profiles",2,360,[new(z),new(-z),new(x),new(-x)]);
                 Sheet("angles",2,360,[new(y),new(-y),new(Angle),new(new(-.7f,.44f,-1))]);
-                if(poses.Any(s=>s!=0))Sheet("details",3,400,[new(Angle,-1,-1),new(Angle),new(Angle,-1,1)]);
+                if(poses.Any(s=>s!=null))Sheet("details",3,400,[new(Angle),new(Angle,-1,1),new(Angle,-1,2)]);
                 else Sheet("details",focus.Length,400,focus.Select(i=>new Shot(Angle,i)).ToArray());
             } else {
                 Sheet("finish",1,768,[new(Angle)],true);
@@ -146,7 +152,15 @@ static partial class Author
                 Array.Fill(depth,float.MinValue);
                 int offset=(height-side-i/columns*side)*width+i%columns*side;
                 foreach(var part in parts) {
-                    var turn=Matrix4x4.CreateRotationX(poses[part.Root]*shot.Pose*.42f,parts[part.Root].Pivot);
+                    var turn=Matrix4x4.Identity;
+                    if(poses[part.Root] is {} joint && shot.Pose!=0) {
+                        var axis=joint.axis switch {"X"=>Vector3.UnitX,"Y"=>Vector3.UnitY,_=>Vector3.UnitZ};
+                        float distance=joint.amount*shot.Pose*.5f;
+                        var origin=parts[part.Root].Pivot;
+                        if(joint.motion=="slide")turn=Matrix4x4.CreateTranslation(axis*distance);
+                        if(joint.motion=="hinge")turn=Matrix4x4.CreateTranslation(-origin)*
+                            Matrix4x4.CreateFromAxisAngle(axis,distance*MathF.PI/180)*Matrix4x4.CreateTranslation(origin);
+                    }
                     Vector3 Project(Vertex v) {
                         var p=Vector3.Transform(v.P,turn)-box.Center;
                         return new(side*.5f+scale*Vector3.Dot(p,right),side*.5f+scale*Vector3.Dot(p,up),Vector3.Dot(p,view));

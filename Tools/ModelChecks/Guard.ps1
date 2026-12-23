@@ -166,7 +166,7 @@ if($env:MODLAB_CHECK_POSES -eq '1') {
         $start.WorkingDirectory=$view.FullName
         $start.Environment['BLENDER_USER_RESOURCES']="$view/settings"
         foreach($argument in '-b','--factory-startup','--disable-autoexec','-t','4','--python-exit-code','1','-P',
-            "$service/author/Studio.py",'--',$phase,$hash,'1','Arm','Torso'){
+            "$service/author/Studio.py",'--',$phase,$hash,'1','Arm','Torso:slide:Z:0.05'){
             $start.ArgumentList.Add($argument)
         }
         $studio=[Diagnostics.Process]::Start($start)

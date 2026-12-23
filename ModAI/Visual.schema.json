@@ -3,9 +3,11 @@
   "additionalProperties": false,
   "required": [
     "verdict",
-    "observations"
+    "observations",
+    "coverage"
   ],
   "properties": {
+    "coverage":{"type":"string","enum":["pass","fail","unverified"]},
     "verdict": {
       "type": "string",
       "enum": [

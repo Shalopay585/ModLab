@@ -3,9 +3,23 @@
   "additionalProperties": false,
   "required": [
     "edits",
-    "focus"
+    "focus",
+    "joints"
   ],
   "properties": {
+    "joints": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["part","motion","axis","amount"],
+        "properties": {
+          "part": {"type":"string"},
+          "motion": {"type":"string","enum":["fixed","slide","hinge"]},
+          "axis": {"type":"string","enum":["X","Y","Z"]},
+          "amount": {"type":"number"}
+        }
+      }
+    },
     "edits": {
       "type": "array",
       "items": {

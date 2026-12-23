@@ -97,6 +97,7 @@ try {
             $preview=New-Item -ItemType Directory -Force "$out/Host/preview"
             if($preview.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Linked preview'}
             foreach($item in Get-ChildItem $game -Force) {Copy-Item -LiteralPath $item.FullName -Destination $preview.FullName -Recurse -Force}
+            & "$PSScriptRoot/Build-Study.ps1" -Output $out -Prism ([bool]$Prism)
         }
         dotnet publish Manager "-p:DirectBuild=$([bool]$Direct)" "-p:LabBuild=$labProfile" "-p:LabFolder=$mode" "-p:ModLabRelease=$Release" -c Release --no-self-contained -p:AppHostRelativeDotNet=runtime -p:AppHostDotNetSearch=AppRelative -o $dest "-p:LocalHostLaunch=$($variant -eq 'Local')" -p:NuGetAudit=false -p:DebugType=None --nologo
         if($LASTEXITCODE){throw 'Manager failed'}

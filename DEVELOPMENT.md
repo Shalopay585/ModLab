@@ -16,6 +16,16 @@ Start with the [Windows setup and build instructions](README.md#build-from-sourc
 | Compiler and isolation | [Compiler](Compiler), [Sandbox](Sandbox) and [manager launcher](Manager/PrivateServer.cs) | Trusted setup, process isolation, compiled references, graphics and signed packages |
 | Distribution | [Publish](Tools/Publish.ps1), [client packaging](Tools/Package-Live.ps1), [server packaging](Tools/Package-Server.ps1) | Clean staging, game version, publisher identity, release validation and rollback |
 
+## Gameplay checks and modeling in 0.8.4
+
+Creative work uses the 10, 20 or 30 minute ambition window. There is no iteration count. The first integrated visual review leaves at least two minutes for corrections. Once finishing starts, the host admits critical repairs for two minutes. Validation can finish afterward. Cancellation and individual renderer and provider timeouts still apply.
+
+The [test driver](Tools/PreviewStudy.cs) runs only in the disposable preview player. [RenderGuard](Sandbox/RenderGuard.cpp) stages it for scripted controls or a 30-frame lighting clip. Build it with the prepared release and include it in the signed server. Keep the interactive player and its input protocol unchanged. [Visual](Server/Visual.cs) requires an assessment for each test. Unverified integrated goals and failures block signing. Prototypes rotate through tests as source, surfaces or finished meshes change.
+
+Run the staged host with `--check-iteration` for timed admission, scripted controls, failed coverage, synthetic strobing and joint validation. Run `--check-model-load` to submit 100 fixed bakes and inspect declared slides and hinges. Set `MODLAB_CHECK_POSES=1` for `./Tools/ModelChecks/Guard.ps1 -Folder artifacts/App-0.8.4`. Check the neutral, halfway and endpoint poses, material maps and exported mesh.
+
+For a provider check, request a scene with several equipped tools, articulated grips and reflective walls. Verify that prototype evidence appears while artists run. Inspect the final playtest records for simultaneous input, visible grip and sight placement, use and recovery, stationary and moving lighting clips and a delayed view. Confirm that a blocked sight or unverified interaction causes a correction and another independent review. Check camera motion and timing in the installed player as well.
+
 ## Scene startup in 0.8.3
 
 [LevelSession](ModLab/Assets/ModLab/LevelSession.cs) loads scenery additively and asynchronously. The first camera render can still spend seconds building the [reflection index](ModLab/Assets/ModLab/RayScene.cs) after Unity acknowledges Resume. In 0.8.2, switching from a paused playground to a scene with nearly a million triangles in that index could trip the eight-second watchdog or exhaust the interactive job's 4 GiB commit limit.

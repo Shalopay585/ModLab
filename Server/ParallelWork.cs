@@ -64,9 +64,28 @@ static partial class Author
         float y=model.brief.Contains("top",StringComparison.OrdinalIgnoreCase)?-height/2:
             Regex.IsMatch(model.brief,"feet|base|bottom",RegexOptions.IgnoreCase)?height/2:0;
         var names=model.parts.Length>0?model.parts:["Proxy"];
-        var parts=names.Select((name,i)=>new Piece(name,-1,"box",[0,0,0],
-            [(i-(names.Length-1)*.5f)*Size(1)/names.Length,y,0],
-            [Size(1)/names.Length,height,Size(3)],[0,0,0],"7DB6D5")).ToArray();
+        // Keep a first-person sightline open. A solid bounding box spanning
+        // both shoulders or the stock and optic hides the environment entirely.
+        bool arms=Regex.IsMatch(model.brief,@"between (?:the )?shoulders|first.person (?:hands|arms)",RegexOptions.IgnoreCase);
+        bool held=Regex.IsMatch(model.brief,@"(?:root|origin).{0,36}grip",RegexOptions.IgnoreCase);
+        var parts=names.Select((name,i)=>{
+            float w=Size(1)/names.Length;
+            float x=(i-(names.Length-1)*.5f)*w;
+            float h=height,d=Size(3),z=0,center=y;
+            if(arms) {
+                x=(name.EndsWith('L') || name.StartsWith("Left")?-1:1)*Size(1)*.32f;
+                center=-height*.32f;
+                w=Size(1)*.12f;
+                h=height*.13f;
+                d/=names.Length;
+                z=(i+.5f)*d;
+            } else if(held) {
+                center=height*.06f;
+                h=height*.22f;
+                z=d*.25f;
+            }
+            return new Piece(name,-1,"box",[0,0,0],[x,center,z],[w,h,d],[0,0,0],"7DB6D5");
+        }).ToArray();
         return new(key,"",MeshData(new Geometry(parts),model.parts));
     }
 #endif

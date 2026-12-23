@@ -100,7 +100,9 @@ static partial class Author
         Action<string,string> log,CancellationToken token,Geometry? recipe,CancellationToken creative=default) {
         using var design=CancellationTokenSource.CreateLinkedTokenSource(token,creative);
         string feedback="";
-        for(int pass=0;;pass++) {
+        var attempted=new HashSet<string>();
+        while(true) {
+            token.ThrowIfCancellationRequested();
             var dir=Directory.CreateDirectory(Path.Combine(root,Guid.NewGuid().ToString("N"))).FullName;
             File.WriteAllText(Path.Combine(dir,"request.json"),JsonSerializer.Serialize(request));
             if(recipe==null || feedback!="") {
@@ -119,6 +121,7 @@ static partial class Author
                 } finally { Artists.Release(); }
             }
             string json=JsonSerializer.Serialize(recipe);
+            if(!attempted.Add(Hash(json)))throw new ModelIssue("Unchanged geometry repair. "+feedback);
             if(json.Length>96000) throw new ModelIssue("Procedural recipe too large.");
             File.WriteAllText(Path.Combine(dir,"recipe.json"),json);
             try {
@@ -131,8 +134,8 @@ static partial class Author
                 File.WriteAllText(Path.Combine(dir,"ready"),Receipt(key,json,data));
                 log("procedural-ready",recipe.pieces.Length+" pieces");
                 return new(key,dir,data);
-            } catch(ModelIssue e) when(pass==0) { feedback=e.Message;log("geometry-repair",Plain(feedback,240)); }
-            catch(InvalidDataException e) when(pass==0 && e.Message.StartsWith("Invalid model",StringComparison.Ordinal)) {
+            } catch(ModelIssue e) when(!design.IsCancellationRequested) { feedback=e.Message;log("geometry-repair",Plain(feedback,240)); }
+            catch(InvalidDataException e) when(!design.IsCancellationRequested && e.Message.StartsWith("Invalid model",StringComparison.Ordinal)) {
                 feedback=e.Message;
             }
         }
