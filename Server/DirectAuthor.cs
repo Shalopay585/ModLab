@@ -180,6 +180,10 @@ static partial class Author
         return Encoding.ASCII.GetBytes(string.Join("|",parts));
     }
 
+    static string ModelingDescription()=>BlenderPath.Value==""?"Procedural mesh specialists only. Blender unavailable. Keep using models.":
+        (NativeOnly.Value?"Blender with built-in tools only. ":"Blender with Forge. ")+
+        "Use Blender for designed assets. Reserve parametric mesh for simple geometric shapes.";
+
     public static async Task Direct(Job job,string store,Action<string> stage,CancellationToken token,Job[] family) {
         if(File.Exists(Path.Combine(AppContext.BaseDirectory,"require-guest")))
             throw new InvalidDataException("This host requires a disposable VM.");
@@ -209,9 +213,7 @@ static partial class Author
         }
         stage("Checking host modeling tools");
         (BlenderPath.Value,NativeOnly.Value)=await Capabilities(stage,token);
-        Modeling.Value=BlenderPath.Value==""?"Procedural mesh specialists only. Blender unavailable. Keep using models.":
-            (NativeOnly.Value?"Blender with built-in tools only. ":"Blender with Forge. ")+
-            "Use Blender for designed assets. Reserve parametric mesh for simple geometric shapes.";
+        Modeling.Value=ModelingDescription();
         Log("modeling",Modeling.Value);
         var ancestors=new List<string>();
         var cursor=job.Resume;
@@ -398,11 +400,13 @@ static partial class Author
             bool polish=problem=="camera-refine" && pending.Length==0;
             bool edit=!retryWhole && patch && (!expanded || problem=="failed" || polish) &&
                 (problem!="" || basis?.models is not {Length:>0} && screen.topics?.Contains("models")!=true);
-            var recoveredHistory=new List<string>();
+            var recoveredHistory=new Queue<string>();
+            int historyChars=0;
             if(archive.Catalog!=null && problem=="" && (planned.Length>0 || screen.topics?.Contains("models")==true)) edit=false;
             edit|=updateTeam && !retryWhole;
             while(true) {
                 token.ThrowIfCancellationRequested();
+                if(!budget.CanRepair)throw new InvalidDataException("Repair time ended before the author returned a complete draft.");
                 bool composing=screen.topics?.Contains("camera")==true && screen.topics.All(t=>t is "lighting" or "camera");
                 string scope=composing && screen.scope=="complex"?"standard":screen.scope;
                 string effort=pass.Finishing?"low":Effort(job.Effort,scope,edit,!edit && (expanded || repeated || problem=="resume" || basis?.decision=="prototype"));
@@ -418,7 +422,7 @@ static partial class Author
                     var teamPlan=direction;
                     if(rebuildTeam)
                         teamPlan=direction with {models=(basis!.models??[]).Where(old=>planned.All(p=>p.id!=old.id)).Concat(planned).ToArray()};
-                    draft=await TeamDraft(team,bridge,job,screen,gameplay,teamPlan,pass,effort,stage,Log,token,rebuildTeam?basis:null,work,[work,..ancestors]);
+                    draft=await TeamDraft(team,bridge,job,screen,gameplay,teamPlan,pass,effort,stage,Log,token,rebuildTeam?basis:null,work,[work,..ancestors],()=>budget.CanRepair);
                     break;
                 }
                 if(!edit && !quick) {
@@ -433,7 +437,7 @@ static partial class Author
                     "Return decision create only for the complete goal. Finish any prototype. Preserve all unaffected features and fix the reported problem. Use @keep for untouched parts. Return a complete file for substantial or ambiguous changes.";
                 if(!pass.Finishing && repeated) instruction+=" Repeated failure. Change strategy using the prior results.";
                 if(!pass.Finishing && !expanded && !repeated && !trial) instruction+=" Use the simplest faithful construction. Favor existing helpers, compact formulas and short loops. Work in one pass without a planning round. Keep every requested effect and control.";
-                if(expanded) instruction+=" Complete reference supplied. Return complete changed bodies if edits were ambiguous. No further context requests.";
+                if(expanded) instruction+=" The full API reference is already present. Return complete changed bodies if edits were ambiguous. For missing development records use only specific listed history handles.";
                 if(retryWhole) instruction+=" The draft already contains successful edits. Resolve ALL outstanding issues. Return WHOLE bodies for changed or incomplete parts and @keep for unchanged parts. Do not use @edit.";
                 string request=quick && !expanded?JsonSerializer.Serialize(new {
                     rules=QuickRules+"\n"+DirectionRules,hooks=CompactHooks(),gameplay,direction,timing
@@ -497,9 +501,20 @@ static partial class Author
                     draft=await Generate<Plugin>("Direct",request,token,effort,job.Fast,references,stage);
                     Metric(JsonSerializer.Serialize(draft).Length);
                     if(draft.decision=="context" && draft.files is {Length:>0} &&
-                        draft.files[0]?.StartsWith("@",StringComparison.Ordinal)==true && recoveredHistory.Count<4) {
-                        foreach(var command in draft.files.Take(4-recoveredHistory.Count))
-                            recoveredHistory.Add(archive.Read(command));
+                        draft.files[0]?.StartsWith("@",StringComparison.Ordinal)==true) {
+                        // Bound the context carried into each provider call, not
+                        // how many rounds of history the author may consult.
+                        const int window=256000;
+                        int added=0;
+                        foreach(var command in draft.files) {
+                            token.ThrowIfCancellationRequested();
+                            string page=archive.Read(command);
+                            if(added+page.Length>window)break;
+                            while(historyChars+page.Length>window)historyChars-=recoveredHistory.Dequeue().Length;
+                            recoveredHistory.Enqueue(page);
+                            historyChars+=page.Length;
+                            added+=page.Length;
+                        }
                         stage("Reading earlier development records");
                         continue;
                     }
@@ -519,7 +534,7 @@ static partial class Author
                         return merge.Draft;
                     }
                 }
-                if(expanded && !edit) throw new InvalidDataException("The author requested more context after receiving all available source.");
+                if(expanded && !edit)Log("author-correction","Full reference already supplied. Complete draft still required.");
                 edit=false;
                 expanded=true;
                 stage("Checking the full source and game API");

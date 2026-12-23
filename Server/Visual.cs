@@ -29,14 +29,41 @@ static partial class Author
         }
         return mask;
     }
-    static bool ValidTrials(PlayCheck[]? trials,bool required) {
-        if(trials is not {Length:<=6} || required && trials.Length==0)return false;
-        try {
-            return trials.All(t=>t!=null && Description(t.expect,250) && t.steps is {Length:>=1 and <=8} &&
-                t.steps.Select(Chord).ToArray().Any(mask=>mask!=0)) &&
-                trials.Select(t=>string.Join(",",t.steps)).Distinct().Count()==trials.Length;
-        } catch(InvalidDataException) {return false;}
+    static IEnumerable<string> TrialIssues(PlayCheck[]? trials,bool required) {
+        if(trials==null || trials.Length>6 || required && trials.Length==0) {
+            yield return required?"trials: supply 1 to 6 tests for a complex game":"trials: supply an array of up to 6 tests";
+            yield break;
+        }
+        var seen=new Dictionary<string,int>();
+        for(int i=0;i<trials.Length;i++) {
+            string path=$"trials[{i}]";
+            var trial=trials[i];
+            if(trial==null){yield return path+": supply steps and expect";continue;}
+            if(DescriptionIssue(trial.expect,250) is {} issue)yield return path+".expect: "+issue;
+            if(trial.steps is not {Length:>=1 and <=8}) {
+                yield return path+".steps: supply 1 to 8 steps";
+                continue;
+            }
+            bool valid=true;
+            var masks=new ulong[trial.steps.Length];
+            for(int j=0;j<trial.steps.Length;j++) {
+                // Chord throws only fixed diagnostics. Never echo untrusted control strings.
+                string? problem=null;
+                try {masks[j]=Chord(trial.steps[j]);}
+                catch(InvalidDataException e){problem=e.Message;}
+                if(problem!=null) {
+                    valid=false;
+                    yield return $"{path}.steps[{j}]: {problem} Use exact control names, Wait or up to 4 different keys joined with +.";
+                }
+            }
+            if(!valid)continue;
+            if(masks.All(m=>m==0))yield return path+".steps: include an active control, not just Wait";
+            var sequence=string.Join(",",masks);
+            if(!seen.TryAdd(sequence,i))yield return $"{path}.steps: duplicate of trials[{seen[sequence]}]. Combine outcomes or change inputs";
+        }
     }
+    static bool ValidTrials(PlayCheck[]? trials,bool required)=>!TrialIssues(trials,required).Any();
+
     static Scenario[] Scenarios(Plugin draft,Binary binary,string primary,bool complex,PlayCheck[]? trials=null) {
         var cases=new List<Scenario> {new(primary,Controls(primary),Delay(draft),
             primary==""?"Check spawn, camera clearance and legibility.":"Check spawn, camera clearance, legibility and the primary visible interaction.")};

@@ -54,7 +54,7 @@ All authors use the same server tools for editing, Blender, compilation, preview
 
 **Inspect** shows the installed revision without changing it. **Request update** starts a separate draft from the selected version. Only **Apply** or an explicit rollback switches revisions.
 
-For multi-part creations the server can run gameplay, environment, shader and UI authors alongside up to ten modelers. They share a design brief. While artists work, the camera can test controls, inspect the environment and check finished textures with temporary geometry. The server repeats planned actions on integrated assets and inspects short motion sequences for lighting defects. Critical failures and unverified outcomes require correction. Iteration follows the selected time budget without a fixed pass count. Camera tests sample interactions and cannot verify a full playthrough. **Continue draft** resumes prior work. Use a follow-up to request a change or **Start over** for a fresh attempt. Keep manual Apply as the last step after your own playtest.
+For multi-part creations the server can run gameplay, environment, shader and UI authors alongside up to ten modelers. They share a design brief. While artists work, the camera can test controls, inspect the environment and check finished textures with temporary geometry. The server repeats planned actions on integrated assets and inspects short motion sequences for lighting defects. Critical failures and unverified outcomes require correction. Planning, specialist contributions and gameplay corrections follow the selected time budget without a fixed pass count. If a description fails validation, the activity list identifies the field being corrected. Camera tests sample interactions and cannot verify a full playthrough. **Continue draft** resumes prior work. Use a follow-up to request a change or **Start over** for a fresh attempt. Keep manual Apply as the last step after your own playtest.
 
 **3D preview** normally uses Blender. If it stalls, a separate CPU renderer shows the reviewer the same verified mesh, joints and maps under approximate lighting. A native bake crash gets one fresh single-threaded retry. If recovery fails, the server can request an independently checked procedural replacement for that asset. For an interrupted generation, open **History** and choose **Continue draft** on the failed attempt to reuse matching work.
 
@@ -67,7 +67,7 @@ Use a short checkout path on Windows x64. Install Git for Windows, PowerShell 7.
 From the repository root, run the following in PowerShell.
 
 ```powershell
-pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.8.4
+pwsh -NoProfile -File ./Tools/Publish.ps1 -Version 0.8.5
 .\ModLab.cmd
 ```
 

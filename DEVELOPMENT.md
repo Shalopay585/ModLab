@@ -16,6 +16,14 @@ Start with the [Windows setup and build instructions](README.md#build-from-sourc
 | Compiler and isolation | [Compiler](Compiler), [Sandbox](Sandbox) and [manager launcher](Manager/PrivateServer.cs) | Trusted setup, process isolation, compiled references, graphics and signed packages |
 | Distribution | [Publish](Tools/Publish.ps1), [client packaging](Tools/Package-Live.ps1), [server packaging](Tools/Package-Server.ps1) | Clean staging, game version, publisher identity, release validation and rollback |
 
+## Planning and author corrections in 0.8.5
+
+Previously, a screened train heist could stop before dispatch when both plans used reserved words in the fictional objective or alternate route. [Direction](Server/Direction.cs) now records each failed field in the private attempt log under `validation-failed`. The activity list shows the first issue. Corrections receive only host-generated diagnostics about rejected values. Do not log rejected text or include it in another request.
+
+A wording-only failure uses [BriefText](ModAI/BriefText.schema.json). The host merges only failed fields and validates the result again. Invalid trial controls and model requests get a fresh plan with specific feedback. Specialist authors correct invalid contributions independently. All use the creative deadline or remaining repair time. Further history reads retain a rolling window of 256000 characters. Refusals, cancellation, individual process timeouts, content checks and isolation remain in force.
+
+Run `--check-iteration` on a prepared host to test six failed plans before success, malformed responses, specialist corrections, diagnostic privacy, time expiry and cancellation. To exercise the real Codex provider, pipe a gameplay description to `ModHost.exe --check-plan` on a staged build. It uses High and Fast, screens the request, plans, validates model and trial assignments and builds the team bridge. It stops before research, asset creation, implementation or signing. For example, describe a train with five cars, patrols, a timed jewel retrieval, a rooftop detour and five interactive tools. Expect a planning handoff with visible test and role counts.
+
 ## Gameplay checks and modeling in 0.8.4
 
 Creative work uses the 10, 20 or 30 minute ambition window. There is no iteration count. The first integrated visual review leaves at least two minutes for corrections. Once finishing starts, the host admits critical repairs for two minutes. Validation can finish afterward. Cancellation and individual renderer and provider timeouts still apply.

@@ -108,13 +108,28 @@ static partial class Author
     static readonly SemaphoreSlim CpuPreviews=new(2,2);
     static bool Identifier(string s)=>s!=null && Regex.IsMatch(s,@"\A[A-Za-z][A-Za-z0-9_]{0,31}\z");
 
+    static IEnumerable<string> ModelRequestIssues(ModelRequest[]? requests) {
+        if(requests is not {Length:<=10}) {
+            yield return "models: supply an array of up to ten unique assets";
+            yield break;
+        }
+        var ids=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for(int i=0;i<requests.Length;i++) {
+            var item=requests[i];
+            string path=$"models[{i}]";
+            if(item==null){yield return path+": supply a complete model request";continue;}
+            if(!Identifier(item.id) || !ids.Add(item.id))
+                yield return path+".id: use a unique name of up to 32 ASCII letters, digits or underscores starting with a letter";
+            if(DescriptionIssue(item.brief,700) is {} issue)yield return path+".brief: "+issue;
+            if(item.parts is not {Length:<=32} || !item.parts.All(Identifier) ||
+                item.parts.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=item.parts.Length)
+                yield return path+".parts: supply up to 32 unique part names using the same format as the model ID";
+            if(item.subjects is not {Length:<=3} || !item.subjects.All(PublicSearch.Valid))
+                yield return path+".subjects: omit optional research with [] or give up to three plain public noun phrases of at most eight words";
+        }
+    }
     static void ValidateRequests(ModelRequest[] requests) {
-        if(requests.Length>10 || requests.Any(m=>m==null || !Identifier(m.id) || !Description(m.brief,700) ||
-            m.parts is not {Length:<=32} || !m.parts.All(Identifier) ||
-            m.parts.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=m.parts.Length ||
-            m.subjects is not {Length:<=3} || !m.subjects.All(PublicSearch.Valid)) ||
-            requests.Select(m=>m.id).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=requests.Length)
-            throw new ModelIssue("Check model briefs, unique identifiers, public subjects and part limits.");
+        if(ModelRequestIssues(requests).FirstOrDefault() is {} issue)throw new ModelIssue(issue);
     }
 
     // ModelGuard reports this only when its Blender child exited without an issue.

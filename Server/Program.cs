@@ -22,6 +22,7 @@ if(args is ["--check-model-load"]) {await Author.CheckModelLoad();return;}
 if(args is ["--check-model-link"]) {await Author.CheckModelLink();return;}
 if(args is ["--check-ambition"]) {await Author.CheckAmbition();return;}
 if(args is ["--check-direction"]) {await Author.CheckDirection();return;}
+if(args is ["--check-plan"]) {await Author.CheckPlan();return;}
 #endif
 if(args is ["--compile"]) {CompilerProcess.Run(export,Path.Combine(root,"author","refs"));return;}
 if(args is ["--weave-direct",var destination]) {Target.Weave(destination,export,true);return;}

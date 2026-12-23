@@ -1,0 +1,11 @@
+{
+  "type":"object",
+  "additionalProperties":false,
+  "required":["concept","play","look","checks"],
+  "properties":{
+    "concept":{"type":"string"},
+    "play":{"type":"string"},
+    "look":{"type":"string"},
+    "checks":{"type":"string"}
+  }
+}

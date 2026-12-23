@@ -25,7 +25,7 @@ try {
     $unity="C:/Program Files/Unity/Hub/Editor/$version/Editor/Data"
     Copy-Item -LiteralPath "$unity/NetStandard/ref/2.1.0/netstandard.dll","$unity/Managed/UnityEngine/UnityEngine.CoreModule.dll","$unity/Managed/UnityEngine/UnityEngine.InputLegacyModule.dll" -Destination $refs -Force
     $snapshot=@('ModAI/Worker.md','ModAI/Gameplay.md','ModAI/Gameplay.schema.json','ModAI/Screen.schema.json','ModAI/Review.schema.json',
-        'ModAI/Direction.schema.json','ModAI/Research.schema.json',
+        'ModAI/Direction.schema.json','ModAI/BriefText.schema.json','ModAI/Research.schema.json',
         'ModLab/Docs/README.md','ModLab/Docs/Runtime.md','ModLab/Docs/PlayerModules.md')
     $gameFiles=@(Get-ChildItem ModLab/Assets/Gameplay -File -Filter '*.cs' | ForEach-Object {"ModLab/Assets/Gameplay/$($_.Name)"})
     $snapshot+=$gameFiles
